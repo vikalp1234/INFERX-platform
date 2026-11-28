@@ -1,0 +1,82 @@
+"""Behavior every BenchmarkRepository implementation must satisfy."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from app.domain.benchmarks.benchmark import LIMITATIONS, BenchmarkObservation, BenchmarkRecord
+from app.domain.exceptions import DuplicateRunError
+
+T0 = datetime(2026, 11, 29, 12, 0, 0, 123456, tzinfo=UTC)
+
+
+def make_benchmark(benchmark_id="b1", offset_s=0, **overrides):
+    fields = {
+        "benchmark_id": benchmark_id,
+        "created_at": T0 + timedelta(seconds=offset_s),
+        "label": "smoke-1",
+        "status": "completed",
+        "error_code": None,
+        "model_id": "HuggingFaceTB/SmolLM2-360M-Instruct",
+        "revision": "a10cc1512eabd3dde888204e902eca88bddb4951",
+        "prompt_tokens": 5,
+        "config": {"max_new_tokens": 3, "temperature": 0.0, "top_k": None, "seed": None},
+        "warmup_runs": 1,
+        "measured_runs": 2,
+        "observations": (
+            BenchmarkObservation(0, 3, 10.5, 2.0, 500.0, 40.0, (100, 200, 300)),
+            BenchmarkObservation(1, 1, 11.0, None, None, 12.0, (100,)),
+        ),
+        "environment": {"python": "3.12.16", "device": "cpu"},
+        "limitations": LIMITATIONS,
+    }
+    fields.update(overrides)
+    return BenchmarkRecord(**fields)
+
+
+class BenchmarkRepositoryContract:
+    def make_repo(self, tmp_path):
+        raise NotImplementedError
+
+    @pytest.fixture
+    def repo(self, tmp_path):
+        return self.make_repo(tmp_path)
+
+    def test_roundtrip_preserves_observations_offsets_and_none(self, repo):
+        record = make_benchmark()
+        repo.add(record)
+        assert repo.get("b1") == record
+
+    def test_roundtrip_failed_record_with_no_label_and_no_observations(self, repo):
+        record = make_benchmark(
+            "bf", label=None, status="failed", error_code="inference_failed", observations=()
+        )
+        repo.add(record)
+        assert repo.get("bf") == record
+
+    def test_created_at_is_timezone_aware_utc(self, repo):
+        repo.add(make_benchmark())
+        assert repo.get("b1").created_at.utcoffset() == timedelta(0)
+
+    def test_duplicate_add_raises(self, repo):
+        repo.add(make_benchmark())
+        with pytest.raises(DuplicateRunError):
+            repo.add(make_benchmark())
+
+    def test_get_unknown_is_none(self, repo):
+        assert repo.get("nope") is None
+
+    def test_list_newest_first_with_paging_and_tie_break(self, repo):
+        for i in range(4):
+            repo.add(make_benchmark(f"r{i}", offset_s=i))
+        for bid in ("z", "y"):
+            repo.add(make_benchmark(bid, offset_s=10))
+        ids = [r.benchmark_id for r in repo.list(10, 0)]
+        assert ids == ["y", "z", "r3", "r2", "r1", "r0"]
+        assert [r.benchmark_id for r in repo.list(2, 2)] == ["r3", "r2"]
+
+    def test_count_and_delete(self, repo):
+        repo.add(make_benchmark())
+        assert repo.count() == 1
+        assert repo.delete("b1") is True and repo.delete("b1") is False
+        assert repo.count() == 0 and repo.get("b1") is None

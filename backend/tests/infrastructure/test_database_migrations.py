@@ -14,7 +14,7 @@ def test_upgrade_creates_table_and_is_idempotent(tmp_path):
     upgrade_to_head(url)
     upgrade_to_head(url)
     tables = set(inspect(build_engine(url)).get_table_names())
-    assert {"inference_runs", "alembic_version"} <= tables
+    assert {"inference_runs", "benchmark_runs", "alembic_version"} <= tables
 
 
 def test_migrated_schema_matches_orm_metadata(tmp_path):
@@ -42,3 +42,24 @@ def test_corrupt_database_file_raises_safe_error(tmp_path):
 def test_no_column_can_hold_prompt_or_response_text():
     columns = {c.name for c in Base.metadata.tables["inference_runs"].columns}
     assert not {"prompt", "text", "response", "output", "token_ids", "content"} & columns
+
+
+def test_no_benchmark_column_can_hold_prompt_or_response_text():
+    columns = {c.name for c in Base.metadata.tables["benchmark_runs"].columns}
+    assert not {"prompt", "text", "response", "output", "token_ids", "content"} & columns
+
+
+def test_downgrade_to_0001_drops_only_benchmark_runs(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    url = f"sqlite:///{tmp_path / 'd.db'}"
+    upgrade_to_head(url)
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).parents[2] / "migrations"))
+    config.attributes["url"] = url
+    command.downgrade(config, "0001")
+    tables = set(inspect(build_engine(url)).get_table_names())
+    assert "inference_runs" in tables and "benchmark_runs" not in tables
