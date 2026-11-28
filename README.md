@@ -13,6 +13,7 @@ INFERX is an open-source engineering platform to understand, inspect, measure, c
 | Transformers inference | v0.1 | IMPLEMENTED (see [evidence](docs/v0.1.0-verification.md)) |
 | Sampling controls, per-request timings, KV estimate | v0.2 | IMPLEMENTED (see [evidence](docs/v0.2.0-verification.md)) |
 | Model lifecycle controls and SQLite run history (v1.0.0 line, untagged) | v1.0 (plan A) | IMPLEMENTED (see [evidence](docs/v1.0.0-a-verification.md)) |
+| Frontend foundation, dashboard and model registry (v1.0.0 line, untagged) | v1.0 (plan C) | IMPLEMENTED (see [evidence](docs/v1.0.0-c-verification.md)) |
 | HTTP API and SSE streaming (no auth; local use) | v0.3 | IMPLEMENTED (see [evidence](docs/v0.3.0-verification.md)) |
 | Core learning platform | v1.0 | PLANNED |
 | Repeatable benchmarks | v2.0 | PLANNED |
@@ -61,7 +62,7 @@ cd frontend && npm ci && npm run dev        # http://localhost:5173, proxies /v1
 VITE_DEMO_MODE=true npm run dev             # labelled demo data, no backend needed
 ```
 
-See [frontend docs](docs/frontend.md).
+See [frontend docs](docs/frontend.md) · [architecture](docs/architecture/v1.0.0-frontend-foundation.md) · [Plan C verification](docs/v1.0.0-c-verification.md).
 
 ## Documentation
 

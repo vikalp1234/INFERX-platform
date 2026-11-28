@@ -66,3 +66,11 @@ The maintainer owns repository security policy, protected-branch settings, scann
 
 - `POST /v1/model/load|unload` are disabled by default (`INFERX_MODEL_CONTROL_ENABLED=false`) because the API has no authentication; enable them only when the API is reachable solely by trusted local users.
 - Run history stores configuration, timings, token counts and an environment snapshot. It never stores prompts, generated text or token IDs; deletion is by API (`DELETE /v1/runs/{id}`) or by removing the SQLite files. The database lives in git-ignored `backend/data/`.
+
+### 11. Frontend (v1.0.0 Plan C)
+
+- **No secrets in the bundle.** Everything under `VITE_*` is embedded in the shipped JavaScript. Only `VITE_DEMO_MODE` and `VITE_API_BASE_URL` are read; neither is secret. Never put a key, token or password in a `VITE_*` variable.
+- **Demo and live never mix.** Demo mode is chosen only by the build/run variable `VITE_DEMO_MODE=true`; in live mode an unreachable backend shows an error and never substitutes sample data. Demo data carries a persistent banner and a `demo` badge on every number.
+- **Text-only rendering.** API strings (model ID, error messages) are rendered as text; `dangerouslySetInnerHTML` is banned by lint and a test feeds an `<img onerror>` payload through the UI.
+- **Same-origin only.** The backend has no CORS configuration, so the browser must reach the API on the same origin (dev proxy or a production reverse proxy). Do not add a wildcard CORS policy to work around this; the API has no authentication until later releases.
+- **Dependencies:** `package-lock.json` is committed and CI uses `npm ci`; production licenses are listed in `docs/frontend.md`.
