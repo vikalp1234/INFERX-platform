@@ -1,10 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { App } from "../app/App";
+import { makeApi } from "./fake-api";
+import { renderApp } from "./render-app";
 
 describe("App", () => {
   it("renders a main landmark", () => {
-    render(<App />);
+    renderApp(makeApi());
     expect(screen.getByRole("main")).toBeInTheDocument();
   });
 });
