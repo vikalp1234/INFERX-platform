@@ -9,6 +9,7 @@ from app.application.use_cases.estimate_kv_cache import EstimateKvCache
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_model_status import GetModelStatus
 from app.application.use_cases.model_control import ModelControl
+from app.application.use_cases.run_history import RunHistory
 from app.application.use_cases.stream_generation import StreamGeneration
 from app.application.use_cases.tokenize_prompt import TokenizePrompt
 
@@ -20,6 +21,7 @@ class ApiDependencies:
     stream_generation: StreamGeneration
     get_model_status: GetModelStatus
     model_control: ModelControl
+    run_history: RunHistory
     estimate_kv_cache: EstimateKvCache
 
 

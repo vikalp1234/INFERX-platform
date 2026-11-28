@@ -71,7 +71,8 @@ def test_v03_settings_bounds_rejected(kwargs):
         Settings(_env_file=None, **kwargs)
 
 
-def test_persistence_and_device_defaults():
+def test_persistence_and_device_defaults(monkeypatch):
+    monkeypatch.delenv("INFERX_DATABASE_URL", raising=False)
     s = Settings(_env_file=None)
     assert s.database_url == "sqlite:///./data/inferx.db"
     assert s.db_auto_migrate is True

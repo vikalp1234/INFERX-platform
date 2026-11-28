@@ -4,6 +4,8 @@
 class InferxError(Exception):
     """Base class for all expected INFERX errors."""
 
+    code = "internal_error"  # stable machine-readable code (used when persisting runs)
+
 
 class InvalidModelSpecError(InferxError):
     """The model specification is not acceptable."""
@@ -27,6 +29,8 @@ class ModelNotLoadedError(InferxError):
 
 class InferenceFailedError(InferxError):
     """Inference failed at runtime."""
+
+    code = "inference_failed"
 
 
 class InvalidTimingError(InferxError):

@@ -11,11 +11,13 @@ from app.adapters.inbound.http.generate import generate_router
 from app.adapters.inbound.http.health import health_router
 from app.adapters.inbound.http.model import model_router
 from app.adapters.inbound.http.request_id import RequestIdMiddleware
+from app.adapters.inbound.http.runs import runs_router
 from app.adapters.inbound.http.stream import stream_router
 from app.adapters.inbound.http.tokenize import tokenize_router
 from app.bootstrap.container import Container, build_container
-from app.domain.exceptions import InferxError
+from app.domain.exceptions import InferxError, PersistenceUnavailableError
 from app.infrastructure.config.settings import Settings
+from app.infrastructure.database.migrate import upgrade_to_head
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,11 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if container.settings.db_auto_migrate:
+            try:
+                upgrade_to_head(container.settings.database_url)
+            except PersistenceUnavailableError:
+                logger.error("migration_unavailable")
         if container.settings.autoload_model:
             try:
                 container.load_model.execute()
@@ -41,6 +48,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         stream_generation=container.stream_generation,
         get_model_status=container.get_model_status,
         model_control=container.model_control,
+        run_history=container.run_history,
         estimate_kv_cache=container.estimate_kv_cache,
     )
     # Added last = outermost: the request ID is set before anything else runs.
@@ -52,4 +60,5 @@ def create_app(container: Container | None = None) -> FastAPI:
     app.include_router(tokenize_router)
     app.include_router(generate_router)
     app.include_router(stream_router)
+    app.include_router(runs_router)
     return app

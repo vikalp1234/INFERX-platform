@@ -3,8 +3,10 @@ from contextlib import AbstractContextManager, nullcontext
 
 from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.model_execution import ModelExecutionPort
+from app.application.request_context import current_request_id
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
+from app.application.services.run_recorder import RunRecorder
 from app.application.use_cases.validation import validate_prompt
 from app.domain.exceptions import InvalidGenerationConfigError
 from app.domain.inference.generation import GenerationConfig, GenerationResult
@@ -19,11 +21,13 @@ class GenerateText:
         limits: InputLimits,
         gate: RequestGate | None = None,
         lifecycle: ModelLifecycleService | None = None,
+        recorder: RunRecorder | None = None,
     ) -> None:
         self._execution = execution
         self._limits = limits
         self._gate = gate
         self._lifecycle = lifecycle
+        self._recorder = recorder
 
     def execute(self, prompt: str, config: GenerationConfig) -> GenerationResult:
         validate_prompt(prompt, self._limits)
@@ -31,10 +35,17 @@ class GenerateText:
             raise InvalidGenerationConfigError(
                 f"max_new_tokens exceeds limit of {self._limits.max_new_tokens}"
             )
+        request_id = current_request_id()
         slot = self._gate.acquire() if self._gate is not None else None
         try:
             with self._busy():
-                result = self._execution.generate(prompt, config)
+                try:
+                    result = self._execution.generate(prompt, config)
+                except Exception as exc:
+                    if self._recorder is not None:
+                        code = getattr(exc, "code", "internal_error")
+                        self._recorder.record_failure("generate", request_id, config, code)
+                    raise
         except Exception as exc:
             logger.error("generation_failed", extra={"error_type": type(exc).__name__})
             raise
@@ -53,6 +64,8 @@ class GenerateText:
                 total_ms=result.timings.total_ms,
             )
         logger.info("generation_completed", extra=extra)
+        if self._recorder is not None:
+            self._recorder.record_success("generate", request_id, config, result)
         return result
 
     def _busy(self) -> AbstractContextManager[None]:

@@ -20,6 +20,7 @@ from app.domain.exceptions import (
     ModelLoadingError,
     ModelNotLoadedError,
     OverloadedError,
+    PersistenceUnavailableError,
     RunNotFoundError,
 )
 
@@ -59,6 +60,8 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 500, "model_load_failed", "model could not be loaded"
     if isinstance(exc, RunNotFoundError):
         return 404, "run_not_found", "run not found"
+    if isinstance(exc, PersistenceUnavailableError):
+        return 503, "persistence_unavailable", "run store unavailable"
     if isinstance(exc, OverloadedError):
         return 429, "overloaded", "server is at capacity"
     if isinstance(exc, InferenceFailedError):

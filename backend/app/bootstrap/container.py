@@ -1,18 +1,24 @@
 from dataclasses import dataclass
 
 from app.adapters.outbound.inference.transformers_adapter import TransformersInferenceAdapter
+from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
 from app.application.ports.outbound.model_execution import ModelExecutionPort
+from app.application.ports.outbound.run_repository import RunRepository
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
+from app.application.services.run_recorder import RunRecorder
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_model_status import GetModelStatus
 from app.application.use_cases.load_model import LoadModel
 from app.application.use_cases.model_control import ModelControl
+from app.application.use_cases.run_history import RunHistory
 from app.application.use_cases.stream_generation import StreamGeneration
 from app.application.use_cases.tokenize_prompt import TokenizePrompt
 from app.application.use_cases.unload_model import UnloadModel
 from app.infrastructure.config.settings import Settings
+from app.infrastructure.database.engine import build_engine, build_session_factory
+from app.infrastructure.runtime.system_environment_probe import SystemEnvironmentProbe
 
 
 @dataclass
@@ -28,12 +34,23 @@ class Container:
     estimate_kv_cache: EstimateKvCache
     gate: RequestGate
     stream_generation: StreamGeneration
+    run_history: RunHistory
     get_model_status: GetModelStatus
 
 
-def build_container(settings: Settings, execution: ModelExecutionPort | None = None) -> Container:
+def build_container(
+    settings: Settings,
+    execution: ModelExecutionPort | None = None,
+    run_repository: RunRepository | None = None,
+) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
-    execution = execution or TransformersInferenceAdapter()
+    execution = execution or TransformersInferenceAdapter(device=settings.device)
+    if run_repository is None:
+        engine = build_engine(settings.database_url)
+        run_repository = SqlAlchemyRunRepository(build_session_factory(engine))
+    recorder = RunRecorder(
+        run_repository, SystemEnvironmentProbe(settings.device), settings.to_model_spec()
+    )
     limits = settings.to_input_limits()
     gate = RequestGate(settings.to_gate_config())
     lifecycle = ModelLifecycleService(execution, settings.to_model_spec())
@@ -45,9 +62,10 @@ def build_container(settings: Settings, execution: ModelExecutionPort | None = N
         unload_model=UnloadModel(lifecycle),
         model_control=ModelControl(lifecycle, settings.model_control_enabled),
         tokenize_prompt=TokenizePrompt(execution, limits),
-        generate_text=GenerateText(execution, limits, gate, lifecycle),
+        generate_text=GenerateText(execution, limits, gate, lifecycle, recorder),
         estimate_kv_cache=EstimateKvCache(execution),
         gate=gate,
-        stream_generation=StreamGeneration(execution, limits, gate, lifecycle),
+        run_history=RunHistory(run_repository),
+        stream_generation=StreamGeneration(execution, limits, gate, lifecycle, recorder),
         get_model_status=GetModelStatus(lifecycle, settings.to_model_spec()),
     )

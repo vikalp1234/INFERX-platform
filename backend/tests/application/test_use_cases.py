@@ -378,3 +378,112 @@ def test_model_control_enabled_loads_and_unloads():
     assert lc.state.value == "ready"
     control.unload()
     assert lc.state.value == "unloaded"
+
+
+# ---- run recording (v1.0.0 Plan A, Task 4) ----
+
+
+class TestRunRecording:
+    def make(self, fake=None, repo=None, loaded=True):
+        from app.application.services.request_gate import GateConfig, RequestGate
+        from app.application.services.run_recorder import RunRecorder
+        from app.application.use_cases.stream_generation import StreamGeneration
+        from tests.fakes.fake_environment_probe import FakeEnvironmentProbe
+        from tests.fakes.in_memory_run_repository import InMemoryRunRepository
+
+        fake = fake or FakeModelExecution()
+        lc = lifecycle_for(fake)
+        if loaded:
+            lc.load()
+        repo = repo if repo is not None else InMemoryRunRepository()
+        recorder = RunRecorder(repo, FakeEnvironmentProbe(), SPEC)
+        gen = GenerateText(fake, LIMITS, lifecycle=lc, recorder=recorder)
+        stream = StreamGeneration(
+            fake, LIMITS, RequestGate(GateConfig(1, 1, 1.0)), lc, recorder=recorder
+        )
+        return gen, stream, repo, lc
+
+    def test_generate_success_persists_one_completed_run(self):
+        gen, _, repo, _ = self.make()
+        gen.execute("hello", GenerationConfig(max_new_tokens=3))
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.kind, run.output_tokens) == ("completed", "generate", 3)
+        assert len(run.request_id) >= 8
+
+    def test_generate_uses_request_id_from_context(self):
+        from app.application.request_context import request_id_var
+
+        gen, _, repo, _ = self.make()
+        token = request_id_var.set("ctx-req-1")
+        try:
+            gen.execute("hello", GenerationConfig(max_new_tokens=2))
+        finally:
+            request_id_var.reset(token)
+        assert repo.get("ctx-req-1") is not None
+
+    def test_generate_failure_persists_failed_run_and_raises(self):
+        gen, _, repo, lc = self.make(FakeModelExecution(fail_generate=True))
+        with pytest.raises(InferenceFailedError):
+            gen.execute("hi", GenerationConfig(max_new_tokens=2))
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.error_code) == ("failed", "inference_failed")
+        assert lc.state.value == "ready"
+
+    def test_not_loaded_request_is_not_a_run(self):
+        gen, _, repo, _ = self.make(loaded=False)
+        with pytest.raises(ModelNotLoadedError):
+            gen.execute("hi", GenerationConfig(max_new_tokens=2))
+        assert repo.count(None) == 0
+
+    def test_validation_failure_is_not_a_run(self):
+        gen, _, repo, _ = self.make()
+        with pytest.raises(InvalidPromptError):
+            gen.execute("   ", GenerationConfig(max_new_tokens=2))
+        assert repo.count(None) == 0
+
+    def test_stream_completed_persists_one_run(self):
+        _, stream, repo, _ = self.make()
+        list(stream.execute("hello", GenerationConfig(max_new_tokens=3)))
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.kind, run.finish_reason) == ("completed", "stream", "length")
+        assert len(run.token_offsets_ns) == 3
+
+    def test_stream_failure_persists_failed_run(self):
+        _, stream, repo, _ = self.make(FakeModelExecution(fail_after=1))
+        with pytest.raises(InferenceFailedError):
+            list(stream.execute("hello", GenerationConfig(max_new_tokens=3)))
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.error_code) == ("failed", "inference_failed")
+
+    def test_stream_closed_early_persists_one_cancelled_run(self):
+        _, stream, repo, _ = self.make()
+        it = stream.execute("hello", GenerationConfig(max_new_tokens=3))
+        next(it)
+        it.close()
+        [run] = repo.list(10, 0, None)
+        assert run.status == "cancelled"
+
+    def test_stream_cancel_event_persists_cancelled_with_counts(self):
+        import threading
+
+        _, stream, repo, _ = self.make()
+        cancel = threading.Event()
+        it = stream.execute("hello", GenerationConfig(max_new_tokens=3), cancel)
+        for _item in it:
+            cancel.set()
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.finish_reason) == ("cancelled", "cancelled")
+        assert run.output_tokens == 1
+
+    def test_persistence_outage_does_not_change_results(self):
+        from tests.fakes.in_memory_run_repository import InMemoryRunRepository
+
+        class Down(InMemoryRunRepository):
+            def add(self, record):
+                raise RuntimeError("db down")
+
+        gen, stream, _, lc = self.make(repo=Down())
+        assert gen.execute("hi", GenerationConfig(max_new_tokens=3)).text == "fake output text"
+        items = list(stream.execute("hi", GenerationConfig(max_new_tokens=3)))
+        assert len(items) == 4
+        assert lc.state.value == "ready"
