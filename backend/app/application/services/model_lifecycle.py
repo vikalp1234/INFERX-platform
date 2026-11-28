@@ -72,14 +72,23 @@ class ModelLifecycleService:
             with self._lock:
                 self._lifecycle.transition(ModelState.UNLOADED)
 
+    def ensure_available(self) -> None:
+        """Raise unless the model can serve inference right now (READY or BUSY)."""
+        with self._lock:
+            self._check_available(self._lifecycle.state)
+
+    @staticmethod
+    def _check_available(state: ModelState) -> None:
+        if state in (ModelState.UNLOADED, ModelState.ERROR):
+            raise ModelNotLoadedError("model is not loaded")
+        if state in (ModelState.LOADING, ModelState.UNLOADING):
+            raise ModelLoadingError("model is changing state")
+
     @contextmanager
     def inference(self) -> Iterator[None]:
         with self._lock:
             state = self._lifecycle.state
-            if state in (ModelState.UNLOADED, ModelState.ERROR):
-                raise ModelNotLoadedError("model is not loaded")
-            if state in (ModelState.LOADING, ModelState.UNLOADING):
-                raise ModelLoadingError("model is changing state")
+            self._check_available(state)
             if state is ModelState.READY:
                 self._lifecycle.transition(ModelState.BUSY)
             self._active += 1

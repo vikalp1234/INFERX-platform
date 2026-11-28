@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None, container: Container | None = None) -> i
     try:
         container = container or build_container(Settings())
         configure_logging(container.settings.log_level, sys.stderr)
-        container.load_model.execute(container.settings.to_model_spec())
+        container.load_model.execute()
         tokens = container.tokenize_prompt.execute(args.prompt)
         print(f"prompt_tokens: {tokens.count}")
         config = GenerationConfig(

@@ -30,24 +30,24 @@ def loaded_fake(**kwargs) -> FakeModelExecution:
 
 def test_load_model_loads_port():
     fake = FakeModelExecution()
-    LoadModel(fake).execute(SPEC)
+    LoadModel(lifecycle_for(fake)).execute()
     assert fake.is_loaded()
 
 
 def test_load_failure_raises_and_stays_unloaded():
     fake = FakeModelExecution(fail_load=True)
     with pytest.raises(ModelLoadError):
-        LoadModel(fake).execute(SPEC)
+        LoadModel(lifecycle_for(fake)).execute()
     assert not fake.is_loaded()
 
 
 def test_retry_after_failed_load_succeeds():
     fake = FakeModelExecution(fail_load=True)
-    use_case = LoadModel(fake)
+    use_case = LoadModel(lifecycle_for(fake))
     with pytest.raises(ModelLoadError):
-        use_case.execute(SPEC)
+        use_case.execute()
     fake.fail_load = False
-    use_case.execute(SPEC)
+    use_case.execute()
     assert fake.is_loaded()
 
 
@@ -225,11 +225,13 @@ def test_get_model_status_reflects_load_state():
     from app.application.use_cases.get_model_status import GetModelStatus
 
     fake = FakeModelExecution()
-    uc = GetModelStatus(fake, SPEC)
-    assert uc.execute().loaded is False
-    fake.load(SPEC)
+    lc = lifecycle_for(fake)
+    uc = GetModelStatus(lc, SPEC)
+    assert (uc.execute().loaded, uc.execute().state) == (False, "unloaded")
+    lc.load()
     status = uc.execute()
-    assert (status.loaded, status.model_id, status.revision) == (True, SPEC.model_id, SPEC.revision)
+    assert (status.loaded, status.state) == (True, "ready")
+    assert (status.model_id, status.revision) == (SPEC.model_id, SPEC.revision)
 
 
 def test_generate_text_with_gate_releases_slot_after_failure():
@@ -240,3 +242,139 @@ def test_generate_text_with_gate_releases_slot_after_failure():
     with pytest.raises(InferenceFailedError):
         uc.execute("hi", GenerationConfig(max_new_tokens=2))
     assert gate.running == 0
+
+
+# ---- lifecycle integration (v1.0.0 Plan A, Task 2) ----
+
+
+def lifecycle_for(fake):
+    from app.application.services.model_lifecycle import ModelLifecycleService
+
+    return ModelLifecycleService(fake, SPEC)
+
+
+class TestLifecycleIntegration:
+    def test_generate_is_busy_during_call_and_ready_after(self):
+        from app.domain.models.lifecycle import ModelState
+
+        seen = []
+
+        class Spy(FakeModelExecution):
+            def generate(self, prompt, config):
+                seen.append(lc.state)
+                return super().generate(prompt, config)
+
+        fake = Spy()
+        lc = lifecycle_for(fake)
+        lc.load()
+        GenerateText(fake, LIMITS, lifecycle=lc).execute("hi", GenerationConfig(max_new_tokens=2))
+        assert seen == [ModelState.BUSY]
+        assert lc.state is ModelState.READY
+
+    def test_generate_failure_returns_to_ready(self):
+        from app.domain.models.lifecycle import ModelState
+
+        fake = FakeModelExecution(fail_generate=True)
+        lc = lifecycle_for(fake)
+        lc.load()
+        with pytest.raises(InferenceFailedError):
+            GenerateText(fake, LIMITS, lifecycle=lc).execute(
+                "hi", GenerationConfig(max_new_tokens=2)
+            )
+        assert lc.state is ModelState.READY
+
+    def test_stream_is_busy_while_iterating_and_ready_after_close(self):
+        from app.application.services.request_gate import GateConfig, RequestGate
+        from app.application.use_cases.stream_generation import StreamGeneration
+        from app.domain.models.lifecycle import ModelState
+
+        fake = FakeModelExecution()
+        lc = lifecycle_for(fake)
+        lc.load()
+        gate = RequestGate(GateConfig(1, 1, 1.0))
+        stream = StreamGeneration(fake, LIMITS, gate, lc).execute(
+            "hi", GenerationConfig(max_new_tokens=3)
+        )
+        next(stream)
+        assert lc.state is ModelState.BUSY
+        stream.close()
+        assert lc.state is ModelState.READY
+
+    def test_stream_failure_returns_to_ready(self):
+        from app.application.services.request_gate import GateConfig, RequestGate
+        from app.application.use_cases.stream_generation import StreamGeneration
+        from app.domain.models.lifecycle import ModelState
+
+        fake = FakeModelExecution(fail_after=1)
+        lc = lifecycle_for(fake)
+        lc.load()
+        uc = StreamGeneration(fake, LIMITS, RequestGate(GateConfig(1, 1, 1.0)), lc)
+        with pytest.raises(InferenceFailedError):
+            list(uc.execute("hi", GenerationConfig(max_new_tokens=3)))
+        assert lc.state is ModelState.READY
+
+    def test_stream_unloaded_and_loading_are_distinguished(self):
+        import threading
+
+        from app.application.services.request_gate import GateConfig, RequestGate
+        from app.application.use_cases.stream_generation import StreamGeneration
+        from app.domain.exceptions import ModelLoadingError
+
+        gate_event = threading.Event()
+        fake = FakeModelExecution(load_gate=gate_event)
+        lc = lifecycle_for(fake)
+        uc = StreamGeneration(fake, LIMITS, RequestGate(GateConfig(1, 1, 1.0)), lc)
+        with pytest.raises(ModelNotLoadedError):
+            uc.execute("hi", GenerationConfig(max_new_tokens=2))
+        thread = threading.Thread(target=lc.load, daemon=True)
+        thread.start()
+        assert fake.load_entered.wait(2)
+        with pytest.raises(ModelLoadingError):
+            uc.execute("hi", GenerationConfig(max_new_tokens=2))
+        gate_event.set()
+        thread.join(2)
+
+
+def test_load_and_unload_use_cases_drive_lifecycle():
+    from app.application.use_cases.load_model import LoadModel
+    from app.application.use_cases.unload_model import UnloadModel
+    from app.domain.models.lifecycle import ModelState
+
+    fake = FakeModelExecution()
+    lc = lifecycle_for(fake)
+    LoadModel(lc).execute()
+    assert lc.state is ModelState.READY
+    UnloadModel(lc).execute()
+    assert lc.state is ModelState.UNLOADED
+
+
+def test_load_failure_leaves_error_state():
+    from app.application.use_cases.load_model import LoadModel
+    from app.domain.models.lifecycle import ModelState
+
+    lc = lifecycle_for(FakeModelExecution(fail_load=True))
+    with pytest.raises(ModelLoadError):
+        LoadModel(lc).execute()
+    assert lc.state is ModelState.ERROR
+
+
+def test_model_control_disabled_blocks_both_operations():
+    from app.application.use_cases.model_control import ModelControl
+    from app.domain.exceptions import ControlDisabledError
+
+    control = ModelControl(lifecycle_for(FakeModelExecution()), enabled=False)
+    with pytest.raises(ControlDisabledError):
+        control.load()
+    with pytest.raises(ControlDisabledError):
+        control.unload()
+
+
+def test_model_control_enabled_loads_and_unloads():
+    from app.application.use_cases.model_control import ModelControl
+
+    lc = lifecycle_for(FakeModelExecution())
+    control = ModelControl(lc, enabled=True)
+    control.load()
+    assert lc.state.value == "ready"
+    control.unload()
+    assert lc.state.value == "unloaded"

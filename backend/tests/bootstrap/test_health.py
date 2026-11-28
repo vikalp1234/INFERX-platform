@@ -23,7 +23,7 @@ def test_health_stays_ok_after_failed_model_load():
     container = make_container(fail_load=True)
     client = TestClient(create_app(container))
     with pytest.raises(ModelLoadError):
-        container.load_model.execute(container.settings.to_model_spec())
+        container.load_model.execute()
     assert client.get("/health").status_code == 200
 
 

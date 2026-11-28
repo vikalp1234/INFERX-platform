@@ -30,7 +30,11 @@ def assert_envelope(response, status, code):
         ("not_loaded", 409, "model_not_loaded"),
         ("overloaded", 429, "overloaded"),
         ("inference", 500, "inference_failed"),
-        ("load", 500, "internal_error"),
+        ("load", 500, "model_load_failed"),
+        ("busy", 409, "model_busy"),
+        ("loading", 409, "model_loading"),
+        ("control", 403, "control_disabled"),
+        ("run", 404, "run_not_found"),
     ],
 )
 def test_domain_errors_map_to_stable_envelope(client, kind, status, code):

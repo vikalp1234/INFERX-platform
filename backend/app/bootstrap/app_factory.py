@@ -28,7 +28,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if container.settings.autoload_model:
             try:
-                container.load_model.execute(container.settings.to_model_spec())
+                container.load_model.execute()
             except InferxError as exc:
                 logger.error("autoload_failed", extra={"error_type": type(exc).__name__})
         yield
@@ -40,6 +40,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         generate_text=container.generate_text,
         stream_generation=container.stream_generation,
         get_model_status=container.get_model_status,
+        model_control=container.model_control,
         estimate_kv_cache=container.estimate_kv_cache,
     )
     # Added last = outermost: the request ID is set before anything else runs.

@@ -52,6 +52,7 @@ class GenerateResponse(BaseModel):
 
 class ModelStatusResponse(BaseModel):
     loaded: bool
+    state: str
     model_id: str
     revision: str
 
