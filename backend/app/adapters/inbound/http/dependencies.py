@@ -5,10 +5,14 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.application.use_cases.benchmark_history import BenchmarkHistory
+from app.application.use_cases.compare_benchmarks import CompareBenchmarks
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
+from app.application.use_cases.export_benchmark import ExportBenchmark
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_model_status import GetModelStatus
 from app.application.use_cases.model_control import ModelControl
+from app.application.use_cases.run_benchmark import RunBenchmark
 from app.application.use_cases.run_history import RunHistory
 from app.application.use_cases.stream_generation import StreamGeneration
 from app.application.use_cases.tokenize_prompt import TokenizePrompt
@@ -23,6 +27,10 @@ class ApiDependencies:
     model_control: ModelControl
     run_history: RunHistory
     estimate_kv_cache: EstimateKvCache
+    run_benchmark: RunBenchmark
+    benchmark_history: BenchmarkHistory
+    compare_benchmarks: CompareBenchmarks
+    export_benchmark: ExportBenchmark
 
 
 def get_api_dependencies(request: Request) -> ApiDependencies:

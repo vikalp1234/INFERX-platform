@@ -1,0 +1,108 @@
+import dataclasses
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Query, Response
+
+from app.adapters.inbound.http.dependencies import Deps
+from app.adapters.inbound.http.schemas import (
+    BenchmarkListResponse,
+    BenchmarkObservationResponse,
+    BenchmarkRequest,
+    BenchmarkResponse,
+    ComparisonResponse,
+    MetricComparisonResponse,
+    MetricSummaryResponse,
+)
+from app.application.use_cases.compare_benchmarks import BenchmarkComparison
+from app.domain.benchmarks.benchmark import BenchmarkRecord
+
+benchmarks_router = APIRouter(prefix="/v1")
+
+
+def _benchmark(record: BenchmarkRecord) -> BenchmarkResponse:
+    return BenchmarkResponse(
+        benchmark_id=record.benchmark_id,
+        created_at=record.created_at,
+        label=record.label,
+        status=record.status,
+        error_code=record.error_code,
+        model_id=record.model_id,
+        revision=record.revision,
+        prompt_tokens=record.prompt_tokens,
+        config=dict(record.config),
+        warmup_runs=record.warmup_runs,
+        measured_runs=record.measured_runs,
+        observations=[
+            BenchmarkObservationResponse(
+                **{**dataclasses.asdict(o), "token_offsets_ns": list(o.token_offsets_ns)}
+            )
+            for o in record.observations
+        ],
+        summaries={
+            name: MetricSummaryResponse(**dataclasses.asdict(s))
+            for name, s in record.summaries.items()
+        },
+        environment=dict(record.environment),
+        limitations=list(record.limitations),
+        source=record.source,
+    )
+
+
+def _comparison(c: BenchmarkComparison) -> ComparisonResponse:
+    return ComparisonResponse(
+        a=c.a,
+        b=c.b,
+        metrics=[MetricComparisonResponse(**dataclasses.asdict(m)) for m in c.metrics],
+        warnings=list(c.warnings),
+    )
+
+
+@benchmarks_router.post("/benchmarks", response_model=BenchmarkResponse)
+def run_benchmark(body: BenchmarkRequest, deps: Deps) -> BenchmarkResponse:
+    record = deps.run_benchmark.execute(
+        body.prompt, body.to_config(), body.warmup_runs, body.measured_runs, body.label
+    )
+    return _benchmark(record)
+
+
+@benchmarks_router.get("/benchmarks", response_model=BenchmarkListResponse)
+def list_benchmarks(
+    deps: Deps,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> BenchmarkListResponse:
+    page = deps.benchmark_history.list(limit, offset)
+    return BenchmarkListResponse(
+        items=[_benchmark(r) for r in page.items], total=page.total, limit=limit, offset=offset
+    )
+
+
+# Declared before /benchmarks/{benchmark_id} so "compare" is not read as an ID.
+@benchmarks_router.get("/benchmarks/compare", response_model=ComparisonResponse)
+def compare_benchmarks(a: str, b: str, deps: Deps) -> ComparisonResponse:
+    return _comparison(deps.compare_benchmarks.execute(a, b))
+
+
+@benchmarks_router.get("/benchmarks/{benchmark_id}", response_model=BenchmarkResponse)
+def get_benchmark(benchmark_id: str, deps: Deps) -> BenchmarkResponse:
+    return _benchmark(deps.benchmark_history.get(benchmark_id))
+
+
+@benchmarks_router.get("/benchmarks/{benchmark_id}/export", response_model=None)
+def export_benchmark(
+    benchmark_id: str, deps: Deps, format: Literal["csv", "json"] = "json"
+) -> Response | dict[str, object]:
+    if format == "csv":
+        body = deps.export_benchmark.csv(benchmark_id)
+        return Response(
+            body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="benchmark-{benchmark_id}.csv"'},
+        )
+    return deps.export_benchmark.json_document(benchmark_id)
+
+
+@benchmarks_router.delete("/benchmarks/{benchmark_id}", status_code=204)
+def delete_benchmark(benchmark_id: str, deps: Deps) -> Response:
+    deps.benchmark_history.delete(benchmark_id)
+    return Response(status_code=204)
