@@ -59,3 +59,11 @@ class ControlDisabledError(InferxError):
 
 class RunNotFoundError(InferxError):
     """No persisted run exists with the given request ID."""
+
+
+class DuplicateRunError(InferxError):
+    """A run with this request ID is already stored."""
+
+
+class PersistenceUnavailableError(InferxError):
+    """The run store is unavailable or failed; details are intentionally not exposed."""

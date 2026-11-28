@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.application.dto.limits import InputLimits
@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     max_prompt_chars: int = Field(default=4000, ge=1)
     max_new_tokens: int = Field(default=256, ge=1)
     autoload_model: bool = False
+    database_url: str = "sqlite:///./data/inferx.db"
+    db_auto_migrate: bool = True
+    device: Annotated[str, StringConstraints(pattern=r"^(cpu|cuda(:\d+)?|mps)$")] = "cpu"
     model_control_enabled: bool = False
     max_concurrent_requests: int = Field(default=1, ge=1)
     max_waiting_requests: int = Field(default=4, ge=0)

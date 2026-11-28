@@ -1,0 +1,44 @@
+import pytest
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import inspect
+
+from app.adapters.outbound.persistence.tables import Base
+from app.domain.exceptions import PersistenceUnavailableError
+from app.infrastructure.database.engine import build_engine
+from app.infrastructure.database.migrate import upgrade_to_head
+
+
+def test_upgrade_creates_table_and_is_idempotent(tmp_path):
+    url = f"sqlite:///{tmp_path / 'a.db'}"
+    upgrade_to_head(url)
+    upgrade_to_head(url)
+    tables = set(inspect(build_engine(url)).get_table_names())
+    assert {"inference_runs", "alembic_version"} <= tables
+
+
+def test_migrated_schema_matches_orm_metadata(tmp_path):
+    url = f"sqlite:///{tmp_path / 'b.db'}"
+    upgrade_to_head(url)
+    with build_engine(url).connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert diff == []
+
+
+def test_missing_parent_directory_is_created(tmp_path):
+    url = f"sqlite:///{tmp_path / 'nested' / 'dir' / 'c.db'}"
+    upgrade_to_head(url)
+    assert (tmp_path / "nested" / "dir" / "c.db").exists()
+
+
+def test_corrupt_database_file_raises_safe_error(tmp_path):
+    path = tmp_path / "bad.db"
+    path.write_bytes(b"this is not a sqlite database" * 100)
+    with pytest.raises(PersistenceUnavailableError) as info:
+        upgrade_to_head(f"sqlite:///{path}")
+    assert str(tmp_path) not in str(info.value)
+
+
+def test_no_column_can_hold_prompt_or_response_text():
+    columns = {c.name for c in Base.metadata.tables["inference_runs"].columns}
+    assert not {"prompt", "text", "response", "output", "token_ids", "content"} & columns
