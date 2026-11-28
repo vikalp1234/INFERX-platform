@@ -71,3 +71,15 @@ class DuplicateRunError(InferxError):
 
 class PersistenceUnavailableError(InferxError):
     """The run store is unavailable or failed; details are intentionally not exposed."""
+
+
+class InvalidBenchmarkConfigError(InferxError):
+    """The benchmark configuration (counts or label) is outside allowed bounds."""
+
+    code = "invalid_request"
+
+
+class BenchmarkNotFoundError(InferxError):
+    """No persisted benchmark exists with the given ID."""
+
+    code = "benchmark_not_found"
