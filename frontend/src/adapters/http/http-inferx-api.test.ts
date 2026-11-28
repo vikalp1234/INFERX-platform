@@ -1,0 +1,123 @@
+import { HttpResponse, http } from "msw";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../../domain/api-error";
+import { BASE, errorBody, modelBody, okHandlers, runBody } from "../../test/msw-handlers";
+import { server } from "../../test/server";
+import { HttpInferxApi } from "./http-inferx-api";
+
+const api = new HttpInferxApi(BASE);
+
+describe("HttpInferxApi model status", () => {
+  it("maps the status and control flag", async () => {
+    server.use(...okHandlers);
+    expect(api.mode).toBe("live");
+    expect(await api.getModelStatus()).toEqual({
+      loaded: true,
+      state: "ready",
+      modelId: modelBody.model_id,
+      revision: modelBody.revision,
+      controlEnabled: true,
+    });
+  });
+
+  it("maps an unknown future state to unknown and ignores extra fields", async () => {
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.json({ ...modelBody, state: "hibernating", extra: { a: 1 } })));
+    const status = await api.getModelStatus();
+    expect(status.state).toBe("unknown");
+    expect("extra" in status).toBe(false);
+  });
+
+  it("treats a missing control_enabled as false", async () => {
+    const { control_enabled: _drop, ...older } = modelBody;
+    void _drop;
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.json(older)));
+    expect((await api.getModelStatus()).controlEnabled).toBe(false);
+  });
+
+  it("returns hostile strings verbatim as text", async () => {
+    const evil = "<img src=x onerror=alert(1)>";
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.json({ ...modelBody, model_id: evil })));
+    expect((await api.getModelStatus()).modelId).toBe(evil);
+  });
+
+  it("load and unload post and return the new status", async () => {
+    server.use(...okHandlers);
+    expect((await api.loadModel()).state).toBe("ready");
+    expect((await api.unloadModel()).state).toBe("unloaded");
+  });
+});
+
+describe("HttpInferxApi runs", () => {
+  it("maps a run with measured provenance and a real Date", async () => {
+    let url = "";
+    server.use(
+      http.get(`${BASE}/v1/runs`, ({ request }) => {
+        url = request.url;
+        return HttpResponse.json({ items: [runBody], total: 7, limit: 10, offset: 0 });
+      }),
+    );
+    const page = await api.listRuns({ limit: 10, offset: 20, status: "failed" });
+    expect(new URL(url).search).toBe("?limit=10&offset=20&status=failed");
+    expect(page.total).toBe(7);
+    const run = page.items[0]!;
+    expect(run.requestId).toBe("req-1");
+    expect(run.createdAt.toISOString()).toBe("2026-11-28T12:00:00.123Z");
+    expect(run.ttft).toEqual({ value: 71.3, provenance: "measured" });
+    expect(run.decodeTps.provenance).toBe("measured");
+    expect(run.source).toBe("live");
+    expect(run.environment).toEqual({ python: "3.12.16", device: "cpu" });
+  });
+
+  it("keeps null metrics null and tolerates unknown kind/status", async () => {
+    server.use(
+      http.get(`${BASE}/v1/runs`, () =>
+        HttpResponse.json({
+          items: [{ ...runBody, tpot_ms: null, decode_tps: null, kind: "batch", status: "paused", prompt_tokens: null }],
+          total: 1,
+          limit: 10,
+          offset: 0,
+        }),
+      ),
+    );
+    const run = (await api.listRuns({ limit: 10, offset: 0 })).items[0]!;
+    expect(run.tpot.value).toBeNull();
+    expect(run.decodeTps.value).toBeNull();
+    expect(run.kind).toBe("unknown");
+    expect(run.status).toBe("unknown");
+    expect(run.promptTokens).toBeNull();
+  });
+});
+
+describe("HttpInferxApi errors", () => {
+  it("parses the error envelope (409 model_busy)", async () => {
+    server.use(http.post(`${BASE}/v1/model/unload`, () => HttpResponse.json(errorBody("model_busy", "model is serving inference", "rid-9"), { status: 409 })));
+    const error = await api.unloadModel().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ code: "model_busy", status: 409, requestId: "rid-9", message: "model is serving inference" });
+  });
+
+  it("parses 403 control_disabled", async () => {
+    server.use(http.post(`${BASE}/v1/model/load`, () => HttpResponse.json(errorBody("control_disabled", "model control is disabled"), { status: 403 })));
+    await expect(api.loadModel()).rejects.toMatchObject({ code: "control_disabled", status: 403 });
+  });
+
+  it("turns an HTML 502 into unexpected_response", async () => {
+    server.use(http.get(`${BASE}/v1/model`, () => new HttpResponse("<html>Bad Gateway</html>", { status: 502, headers: { "content-type": "text/html" } })));
+    await expect(api.getModelStatus()).rejects.toMatchObject({ code: "unexpected_response", status: 502, requestId: null });
+  });
+
+  it("turns a 200 with a non-JSON body into unexpected_response", async () => {
+    server.use(http.get(`${BASE}/v1/model`, () => new HttpResponse("hello", { status: 200 })));
+    await expect(api.getModelStatus()).rejects.toMatchObject({ code: "unexpected_response" });
+  });
+
+  it("turns a malformed JSON shape into unexpected_response", async () => {
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.json({ nope: true })));
+    await expect(api.getModelStatus()).rejects.toMatchObject({ code: "unexpected_response" });
+  });
+
+  it("turns a network failure into network_error", async () => {
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.error()));
+    await expect(api.getModelStatus()).rejects.toMatchObject({ code: "network_error", status: 0 });
+  });
+});
