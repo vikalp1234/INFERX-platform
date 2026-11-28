@@ -4,6 +4,16 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added (v1.0.0 line, Plan A: lifecycle and persistence)
+- Model lifecycle state machine (`unloaded`, `loading`, `ready`, `busy`, `unloading`, `error`) with `state` on `GET /v1/model`; unload and load are refused while inference runs.
+- `POST /v1/model/load` and `POST /v1/model/unload`, disabled by default (`INFERX_MODEL_CONTROL_ENABLED`).
+- SQLite persistence (SQLAlchemy + Alembic) of every generate/stream run: config, token counts, raw per-token offsets, measured metrics and an environment snapshot; no prompt or response text.
+- `GET /v1/runs`, `GET /v1/runs/{id}`, `DELETE /v1/runs/{id}`; new error codes `model_busy`, `model_loading`, `control_disabled`, `model_load_failed`, `run_not_found`, `persistence_unavailable`.
+- New dependencies: `sqlalchemy`, `alembic`. New settings: `INFERX_DATABASE_URL`, `INFERX_DB_AUTO_MIGRATE`, `INFERX_DEVICE`.
+
+### Security
+- Model control is off by default; run history never stores prompts or generated text.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

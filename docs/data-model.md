@@ -1,0 +1,43 @@
+# Data model (v1.0.0 Plan A)
+
+SQLite, single instance, created and upgraded by Alembic (`backend/migrations`). Default file `backend/data/inferx.db` (git-ignored). Set `INFERX_DATABASE_URL` to change it; `INFERX_DB_AUTO_MIGRATE=true` (default) runs `upgrade head` at API startup. Multi-instance deployments must migrate separately.
+
+```mermaid
+erDiagram
+  inference_runs {
+    string request_id PK "same value as the X-Request-ID header"
+    datetime created_at "UTC"
+    string kind "generate | stream"
+    string model_id
+    string revision "pinned commit SHA"
+    string status "completed | failed | cancelled"
+    string finish_reason "stop | length | cancelled | null"
+    string error_code "null unless failed"
+    int prompt_tokens
+    int output_tokens
+    json config "sampling and limits actually used"
+    json token_offsets_ns "per-token stamps, ns after request start"
+    float ttft_ms "measured"
+    float tpot_ms "measured, null for one token"
+    float decode_tps "measured, null for one token"
+    float total_ms "measured"
+    json environment "software and device snapshot"
+    string source "live"
+  }
+```
+
+## What is not stored
+
+No prompt text, no generated text, no token IDs. Only counts, configuration, timings and the environment. Prompt retention would be an explicit opt-in (not implemented). To delete data: `DELETE /v1/runs/{request_id}` or remove the SQLite file (and its `-wal`/`-shm` companions).
+
+## Environment snapshot
+
+Keys: `inferx_version` (`unknown` when the backend is not installed as a package), `python`, `platform`, `device`, `torch`, `transformers` (`not installed` when absent). Versions come from package metadata; torch and transformers are not imported to read them.
+
+## Reproducing a run
+
+`model_id` + `revision` + `config` (including `seed` for sampled runs) + `environment` identify what produced the stored timings. Seeded output is reproducible only on the same hardware and software versions.
+
+## Measurement provenance
+
+Stored timings are adapter-observed (`measured`) with the v0.2.0 boundaries (see [inference mechanics](inference-mechanics.md)). `source` is always `live`; demo data is never written here.
