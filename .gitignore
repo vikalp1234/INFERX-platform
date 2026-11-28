@@ -60,3 +60,5 @@ frontend/dist/
 
 # --- Local agent scratch ---
 .superpowers/
+
+frontend/coverage/

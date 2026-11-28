@@ -54,6 +54,15 @@ curl -N -X POST http://127.0.0.1:8000/v1/generate/stream \
 
 Routes: `GET /health`, `GET /v1/model`, `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`. See the [API reference](docs/api.md).
 
+## Frontend (v1.0.0 line)
+
+```bash
+cd frontend && npm ci && npm run dev        # http://localhost:5173, proxies /v1 to the backend on :8000
+VITE_DEMO_MODE=true npm run dev             # labelled demo data, no backend needed
+```
+
+See [frontend docs](docs/frontend.md).
+
 ## Documentation
 
 - [Data model](docs/data-model.md) · [Lifecycle and persistence architecture](docs/architecture/v1.0.0-backend-lifecycle-persistence.md) · [Plan A verification](docs/v1.0.0-a-verification.md)
