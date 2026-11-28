@@ -39,3 +39,23 @@ class InvalidArchitectureError(InferxError):
 
 class OverloadedError(InferxError):
     """The service is at capacity; the request was not (or could not be) admitted."""
+
+
+class InvalidTransitionError(InferxError):
+    """A lifecycle state change that the state machine does not allow."""
+
+
+class ModelBusyError(InferxError):
+    """The model is serving inference and cannot be loaded or unloaded now."""
+
+
+class ModelLoadingError(InferxError):
+    """The model is changing state (loading or unloading); try again shortly."""
+
+
+class ControlDisabledError(InferxError):
+    """Model load/unload control is disabled by configuration."""
+
+
+class RunNotFoundError(InferxError):
+    """No persisted run exists with the given request ID."""
