@@ -4,6 +4,8 @@
 class InferxError(Exception):
     """Base class for all expected INFERX errors."""
 
+    code = "internal_error"  # stable machine-readable code (used when persisting runs)
+
 
 class InvalidModelSpecError(InferxError):
     """The model specification is not acceptable."""
@@ -28,6 +30,8 @@ class ModelNotLoadedError(InferxError):
 class InferenceFailedError(InferxError):
     """Inference failed at runtime."""
 
+    code = "inference_failed"
+
 
 class InvalidTimingError(InferxError):
     """Raised when raw timing stamps are inconsistent (non-monotonic)."""
@@ -39,3 +43,31 @@ class InvalidArchitectureError(InferxError):
 
 class OverloadedError(InferxError):
     """The service is at capacity; the request was not (or could not be) admitted."""
+
+
+class InvalidTransitionError(InferxError):
+    """A lifecycle state change that the state machine does not allow."""
+
+
+class ModelBusyError(InferxError):
+    """The model is serving inference and cannot be loaded or unloaded now."""
+
+
+class ModelLoadingError(InferxError):
+    """The model is changing state (loading or unloading); try again shortly."""
+
+
+class ControlDisabledError(InferxError):
+    """Model load/unload control is disabled by configuration."""
+
+
+class RunNotFoundError(InferxError):
+    """No persisted run exists with the given request ID."""
+
+
+class DuplicateRunError(InferxError):
+    """A run with this request ID is already stored."""
+
+
+class PersistenceUnavailableError(InferxError):
+    """The run store is unavailable or failed; details are intentionally not exposed."""

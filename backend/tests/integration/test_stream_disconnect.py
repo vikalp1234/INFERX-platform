@@ -19,7 +19,7 @@ DEADLINE_S = 5.0
 @contextmanager
 def running_server(fake: FakeModelExecution, **settings):
     container = build_container(Settings(_env_file=None, **settings), fake)
-    container.load_model.execute(container.settings.to_model_spec())
+    container.load_model.execute()
     config = uvicorn.Config(
         create_app(container), host="127.0.0.1", port=0, log_level="warning", lifespan="on"
     )

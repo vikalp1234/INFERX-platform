@@ -15,7 +15,7 @@ def make_client(fake=None, loaded=True, **settings):
     fake = fake or FakeModelExecution()
     container = build_container(Settings(_env_file=None, **settings), fake)
     if loaded:
-        container.load_model.execute(container.settings.to_model_spec())
+        container.load_model.execute()
     return TestClient(create_app(container), raise_server_exceptions=False), fake, container
 
 
@@ -30,7 +30,7 @@ def test_model_status_loaded_and_unloaded():
     body = client.get("/v1/model").json()
     assert body["loaded"] is False
     assert body["model_id"] == container.settings.model_id
-    container.load_model.execute(container.settings.to_model_spec())
+    container.load_model.execute()
     assert client.get("/v1/model").json()["loaded"] is True
 
 
@@ -144,3 +144,80 @@ def test_autoload_failure_keeps_serving_health_and_409():
     with TestClient(create_app(container), raise_server_exceptions=False) as client:
         assert client.get("/health").json() == {"status": "ok"}
         assert_error(client.post("/v1/generate", json={"prompt": "hi"}), 409, "model_not_loaded")
+
+
+# ---- lifecycle controls (v1.0.0 Plan A, Task 2) ----
+
+
+def post(client, path):
+    return client.post(path)
+
+
+def test_model_status_includes_state():
+    client, _, container = make_client(loaded=False)
+    assert client.get("/v1/model").json()["state"] == "unloaded"
+    container.load_model.execute()
+    body = client.get("/v1/model").json()
+    assert (body["state"], body["loaded"]) == ("ready", True)
+
+
+def test_model_control_is_disabled_by_default():
+    client, _, _ = make_client(loaded=False)
+    for path in ("/v1/model/load", "/v1/model/unload"):
+        response = post(client, path)
+        assert_error(response, 403, "control_disabled")
+        assert "INFERX_" not in response.text
+    assert client.get("/v1/model").json()["state"] == "unloaded"
+
+
+def test_model_control_enabled_load_unload_roundtrip():
+    client, _, _ = make_client(loaded=False, model_control_enabled=True)
+    assert post(client, "/v1/model/load").json()["state"] == "ready"
+    assert post(client, "/v1/model/load").json()["state"] == "ready"  # idempotent
+    assert post(client, "/v1/model/unload").json()["state"] == "unloaded"
+    assert post(client, "/v1/model/unload").json()["state"] == "unloaded"  # idempotent
+    assert_error(client.post("/v1/generate", json={"prompt": "hi"}), 409, "model_not_loaded")
+
+
+def test_failed_load_reports_error_state_and_retry_succeeds():
+    fake = FakeModelExecution(fail_load=True)
+    client, _, _ = make_client(fake, loaded=False, model_control_enabled=True)
+    assert_error(post(client, "/v1/model/load"), 500, "model_load_failed")
+    assert client.get("/v1/model").json()["state"] == "error"
+    assert client.get("/health").status_code == 200
+    fake.fail_load = False
+    assert post(client, "/v1/model/load").json()["state"] == "ready"
+
+
+def test_unload_during_generate_is_409_busy_and_generate_completes():
+    fake = BlockingFake()
+    client, _, _ = make_client(fake, model_control_enabled=True, max_waiting_requests=1)
+    results = []
+    thread = threading.Thread(
+        target=lambda: results.append(client.post("/v1/generate", json={"prompt": "a"})),
+        daemon=True,
+    )
+    thread.start()
+    assert fake.entered.wait(2)
+    assert client.get("/v1/model").json()["state"] == "busy"
+    assert_error(post(client, "/v1/model/unload"), 409, "model_busy")
+    assert_error(post(client, "/v1/model/load"), 409, "model_busy")
+    fake.release.set()
+    thread.join(5)
+    assert results[0].status_code == 200
+    assert client.get("/v1/model").json()["state"] == "ready"
+
+
+def test_load_while_loading_is_409_loading():
+    gate = threading.Event()
+    fake = FakeModelExecution(load_gate=gate)
+    client, _, _ = make_client(fake, loaded=False, model_control_enabled=True)
+    thread = threading.Thread(target=lambda: post(client, "/v1/model/load"), daemon=True)
+    thread.start()
+    assert fake.load_entered.wait(2)
+    assert client.get("/v1/model").json()["state"] == "loading"
+    assert_error(post(client, "/v1/model/load"), 409, "model_loading")
+    assert_error(client.post("/v1/generate", json={"prompt": "hi"}), 409, "model_loading")
+    gate.set()
+    thread.join(5)
+    assert client.get("/v1/model").json()["state"] == "ready"

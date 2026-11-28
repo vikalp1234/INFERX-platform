@@ -8,12 +8,16 @@ from app.adapters.inbound.http.request_id import RequestIdMiddleware
 from app.adapters.inbound.http.schemas import GenerateRequest
 from app.application.request_context import request_id_var
 from app.domain.exceptions import (
+    ControlDisabledError,
     InferenceFailedError,
     InvalidGenerationConfigError,
     InvalidPromptError,
+    ModelBusyError,
     ModelLoadError,
+    ModelLoadingError,
     ModelNotLoadedError,
     OverloadedError,
+    RunNotFoundError,
 )
 
 RAISERS = {
@@ -23,6 +27,10 @@ RAISERS = {
     "overloaded": OverloadedError("server is at capacity"),
     "inference": InferenceFailedError("generation failed (RuntimeError)"),
     "load": ModelLoadError("model could not be loaded"),
+    "busy": ModelBusyError("x"),
+    "loading": ModelLoadingError("x"),
+    "control": ControlDisabledError("x"),
+    "run": RunNotFoundError("x"),
 }
 
 

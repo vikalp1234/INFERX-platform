@@ -1,5 +1,6 @@
 """Typed request/response schemas (pydantic lives only in the adapter layer)."""
 
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -52,6 +53,7 @@ class GenerateResponse(BaseModel):
 
 class ModelStatusResponse(BaseModel):
     loaded: bool
+    state: str
     model_id: str
     revision: str
 
@@ -64,3 +66,31 @@ class ErrorBody(BaseModel):
 
 class ErrorEnvelope(BaseModel):
     error: ErrorBody
+
+
+class RunResponse(BaseModel):
+    request_id: str
+    created_at: datetime
+    kind: str
+    model_id: str
+    revision: str
+    status: str
+    finish_reason: str | None
+    error_code: str | None
+    prompt_tokens: int | None
+    output_tokens: int | None
+    config: dict[str, Any]
+    token_offsets_ns: list[int]
+    ttft_ms: float | None
+    tpot_ms: float | None
+    decode_tps: float | None
+    total_ms: float | None
+    environment: dict[str, str]
+    source: str
+
+
+class RunListResponse(BaseModel):
+    items: list[RunResponse]
+    total: int
+    limit: int
+    offset: int

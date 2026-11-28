@@ -1,0 +1,34 @@
+import importlib.metadata
+import sys
+
+from app.infrastructure.runtime.system_environment_probe import SystemEnvironmentProbe
+
+KEYS = {"inferx_version", "python", "platform", "device", "torch", "transformers"}
+
+
+def test_snapshot_has_expected_keys_and_device():
+    snap = SystemEnvironmentProbe(device="cuda:0").snapshot()
+    assert set(snap) == KEYS
+    assert snap["device"] == "cuda:0"
+    assert snap["python"].startswith("3.")
+    assert all(isinstance(v, str) for v in snap.values())
+
+
+def test_missing_package_reports_not_installed(monkeypatch):
+    real = importlib.metadata.version
+
+    def fake_version(name):
+        if name in {"torch", "transformers"}:
+            raise importlib.metadata.PackageNotFoundError(name)
+        return real(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", fake_version)
+    snap = SystemEnvironmentProbe(device="cpu").snapshot()
+    assert snap["torch"] == "not installed"
+    assert snap["transformers"] == "not installed"
+
+
+def test_probe_does_not_import_torch():
+    already = "torch" in sys.modules
+    SystemEnvironmentProbe(device="cpu").snapshot()
+    assert already or "torch" not in sys.modules

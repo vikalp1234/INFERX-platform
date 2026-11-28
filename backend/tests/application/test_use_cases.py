@@ -30,24 +30,24 @@ def loaded_fake(**kwargs) -> FakeModelExecution:
 
 def test_load_model_loads_port():
     fake = FakeModelExecution()
-    LoadModel(fake).execute(SPEC)
+    LoadModel(lifecycle_for(fake)).execute()
     assert fake.is_loaded()
 
 
 def test_load_failure_raises_and_stays_unloaded():
     fake = FakeModelExecution(fail_load=True)
     with pytest.raises(ModelLoadError):
-        LoadModel(fake).execute(SPEC)
+        LoadModel(lifecycle_for(fake)).execute()
     assert not fake.is_loaded()
 
 
 def test_retry_after_failed_load_succeeds():
     fake = FakeModelExecution(fail_load=True)
-    use_case = LoadModel(fake)
+    use_case = LoadModel(lifecycle_for(fake))
     with pytest.raises(ModelLoadError):
-        use_case.execute(SPEC)
+        use_case.execute()
     fake.fail_load = False
-    use_case.execute(SPEC)
+    use_case.execute()
     assert fake.is_loaded()
 
 
@@ -225,11 +225,13 @@ def test_get_model_status_reflects_load_state():
     from app.application.use_cases.get_model_status import GetModelStatus
 
     fake = FakeModelExecution()
-    uc = GetModelStatus(fake, SPEC)
-    assert uc.execute().loaded is False
-    fake.load(SPEC)
+    lc = lifecycle_for(fake)
+    uc = GetModelStatus(lc, SPEC)
+    assert (uc.execute().loaded, uc.execute().state) == (False, "unloaded")
+    lc.load()
     status = uc.execute()
-    assert (status.loaded, status.model_id, status.revision) == (True, SPEC.model_id, SPEC.revision)
+    assert (status.loaded, status.state) == (True, "ready")
+    assert (status.model_id, status.revision) == (SPEC.model_id, SPEC.revision)
 
 
 def test_generate_text_with_gate_releases_slot_after_failure():
@@ -240,3 +242,248 @@ def test_generate_text_with_gate_releases_slot_after_failure():
     with pytest.raises(InferenceFailedError):
         uc.execute("hi", GenerationConfig(max_new_tokens=2))
     assert gate.running == 0
+
+
+# ---- lifecycle integration (v1.0.0 Plan A, Task 2) ----
+
+
+def lifecycle_for(fake):
+    from app.application.services.model_lifecycle import ModelLifecycleService
+
+    return ModelLifecycleService(fake, SPEC)
+
+
+class TestLifecycleIntegration:
+    def test_generate_is_busy_during_call_and_ready_after(self):
+        from app.domain.models.lifecycle import ModelState
+
+        seen = []
+
+        class Spy(FakeModelExecution):
+            def generate(self, prompt, config):
+                seen.append(lc.state)
+                return super().generate(prompt, config)
+
+        fake = Spy()
+        lc = lifecycle_for(fake)
+        lc.load()
+        GenerateText(fake, LIMITS, lifecycle=lc).execute("hi", GenerationConfig(max_new_tokens=2))
+        assert seen == [ModelState.BUSY]
+        assert lc.state is ModelState.READY
+
+    def test_generate_failure_returns_to_ready(self):
+        from app.domain.models.lifecycle import ModelState
+
+        fake = FakeModelExecution(fail_generate=True)
+        lc = lifecycle_for(fake)
+        lc.load()
+        with pytest.raises(InferenceFailedError):
+            GenerateText(fake, LIMITS, lifecycle=lc).execute(
+                "hi", GenerationConfig(max_new_tokens=2)
+            )
+        assert lc.state is ModelState.READY
+
+    def test_stream_is_busy_while_iterating_and_ready_after_close(self):
+        from app.application.services.request_gate import GateConfig, RequestGate
+        from app.application.use_cases.stream_generation import StreamGeneration
+        from app.domain.models.lifecycle import ModelState
+
+        fake = FakeModelExecution()
+        lc = lifecycle_for(fake)
+        lc.load()
+        gate = RequestGate(GateConfig(1, 1, 1.0))
+        stream = StreamGeneration(fake, LIMITS, gate, lc).execute(
+            "hi", GenerationConfig(max_new_tokens=3)
+        )
+        next(stream)
+        assert lc.state is ModelState.BUSY
+        stream.close()
+        assert lc.state is ModelState.READY
+
+    def test_stream_failure_returns_to_ready(self):
+        from app.application.services.request_gate import GateConfig, RequestGate
+        from app.application.use_cases.stream_generation import StreamGeneration
+        from app.domain.models.lifecycle import ModelState
+
+        fake = FakeModelExecution(fail_after=1)
+        lc = lifecycle_for(fake)
+        lc.load()
+        uc = StreamGeneration(fake, LIMITS, RequestGate(GateConfig(1, 1, 1.0)), lc)
+        with pytest.raises(InferenceFailedError):
+            list(uc.execute("hi", GenerationConfig(max_new_tokens=3)))
+        assert lc.state is ModelState.READY
+
+    def test_stream_unloaded_and_loading_are_distinguished(self):
+        import threading
+
+        from app.application.services.request_gate import GateConfig, RequestGate
+        from app.application.use_cases.stream_generation import StreamGeneration
+        from app.domain.exceptions import ModelLoadingError
+
+        gate_event = threading.Event()
+        fake = FakeModelExecution(load_gate=gate_event)
+        lc = lifecycle_for(fake)
+        uc = StreamGeneration(fake, LIMITS, RequestGate(GateConfig(1, 1, 1.0)), lc)
+        with pytest.raises(ModelNotLoadedError):
+            uc.execute("hi", GenerationConfig(max_new_tokens=2))
+        thread = threading.Thread(target=lc.load, daemon=True)
+        thread.start()
+        assert fake.load_entered.wait(2)
+        with pytest.raises(ModelLoadingError):
+            uc.execute("hi", GenerationConfig(max_new_tokens=2))
+        gate_event.set()
+        thread.join(2)
+
+
+def test_load_and_unload_use_cases_drive_lifecycle():
+    from app.application.use_cases.load_model import LoadModel
+    from app.application.use_cases.unload_model import UnloadModel
+    from app.domain.models.lifecycle import ModelState
+
+    fake = FakeModelExecution()
+    lc = lifecycle_for(fake)
+    LoadModel(lc).execute()
+    assert lc.state is ModelState.READY
+    UnloadModel(lc).execute()
+    assert lc.state is ModelState.UNLOADED
+
+
+def test_load_failure_leaves_error_state():
+    from app.application.use_cases.load_model import LoadModel
+    from app.domain.models.lifecycle import ModelState
+
+    lc = lifecycle_for(FakeModelExecution(fail_load=True))
+    with pytest.raises(ModelLoadError):
+        LoadModel(lc).execute()
+    assert lc.state is ModelState.ERROR
+
+
+def test_model_control_disabled_blocks_both_operations():
+    from app.application.use_cases.model_control import ModelControl
+    from app.domain.exceptions import ControlDisabledError
+
+    control = ModelControl(lifecycle_for(FakeModelExecution()), enabled=False)
+    with pytest.raises(ControlDisabledError):
+        control.load()
+    with pytest.raises(ControlDisabledError):
+        control.unload()
+
+
+def test_model_control_enabled_loads_and_unloads():
+    from app.application.use_cases.model_control import ModelControl
+
+    lc = lifecycle_for(FakeModelExecution())
+    control = ModelControl(lc, enabled=True)
+    control.load()
+    assert lc.state.value == "ready"
+    control.unload()
+    assert lc.state.value == "unloaded"
+
+
+# ---- run recording (v1.0.0 Plan A, Task 4) ----
+
+
+class TestRunRecording:
+    def make(self, fake=None, repo=None, loaded=True):
+        from app.application.services.request_gate import GateConfig, RequestGate
+        from app.application.services.run_recorder import RunRecorder
+        from app.application.use_cases.stream_generation import StreamGeneration
+        from tests.fakes.fake_environment_probe import FakeEnvironmentProbe
+        from tests.fakes.in_memory_run_repository import InMemoryRunRepository
+
+        fake = fake or FakeModelExecution()
+        lc = lifecycle_for(fake)
+        if loaded:
+            lc.load()
+        repo = repo if repo is not None else InMemoryRunRepository()
+        recorder = RunRecorder(repo, FakeEnvironmentProbe(), SPEC)
+        gen = GenerateText(fake, LIMITS, lifecycle=lc, recorder=recorder)
+        stream = StreamGeneration(
+            fake, LIMITS, RequestGate(GateConfig(1, 1, 1.0)), lc, recorder=recorder
+        )
+        return gen, stream, repo, lc
+
+    def test_generate_success_persists_one_completed_run(self):
+        gen, _, repo, _ = self.make()
+        gen.execute("hello", GenerationConfig(max_new_tokens=3))
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.kind, run.output_tokens) == ("completed", "generate", 3)
+        assert len(run.request_id) >= 8
+
+    def test_generate_uses_request_id_from_context(self):
+        from app.application.request_context import request_id_var
+
+        gen, _, repo, _ = self.make()
+        token = request_id_var.set("ctx-req-1")
+        try:
+            gen.execute("hello", GenerationConfig(max_new_tokens=2))
+        finally:
+            request_id_var.reset(token)
+        assert repo.get("ctx-req-1") is not None
+
+    def test_generate_failure_persists_failed_run_and_raises(self):
+        gen, _, repo, lc = self.make(FakeModelExecution(fail_generate=True))
+        with pytest.raises(InferenceFailedError):
+            gen.execute("hi", GenerationConfig(max_new_tokens=2))
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.error_code) == ("failed", "inference_failed")
+        assert lc.state.value == "ready"
+
+    def test_not_loaded_request_is_not_a_run(self):
+        gen, _, repo, _ = self.make(loaded=False)
+        with pytest.raises(ModelNotLoadedError):
+            gen.execute("hi", GenerationConfig(max_new_tokens=2))
+        assert repo.count(None) == 0
+
+    def test_validation_failure_is_not_a_run(self):
+        gen, _, repo, _ = self.make()
+        with pytest.raises(InvalidPromptError):
+            gen.execute("   ", GenerationConfig(max_new_tokens=2))
+        assert repo.count(None) == 0
+
+    def test_stream_completed_persists_one_run(self):
+        _, stream, repo, _ = self.make()
+        list(stream.execute("hello", GenerationConfig(max_new_tokens=3)))
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.kind, run.finish_reason) == ("completed", "stream", "length")
+        assert len(run.token_offsets_ns) == 3
+
+    def test_stream_failure_persists_failed_run(self):
+        _, stream, repo, _ = self.make(FakeModelExecution(fail_after=1))
+        with pytest.raises(InferenceFailedError):
+            list(stream.execute("hello", GenerationConfig(max_new_tokens=3)))
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.error_code) == ("failed", "inference_failed")
+
+    def test_stream_closed_early_persists_one_cancelled_run(self):
+        _, stream, repo, _ = self.make()
+        it = stream.execute("hello", GenerationConfig(max_new_tokens=3))
+        next(it)
+        it.close()
+        [run] = repo.list(10, 0, None)
+        assert run.status == "cancelled"
+
+    def test_stream_cancel_event_persists_cancelled_with_counts(self):
+        import threading
+
+        _, stream, repo, _ = self.make()
+        cancel = threading.Event()
+        it = stream.execute("hello", GenerationConfig(max_new_tokens=3), cancel)
+        for _item in it:
+            cancel.set()
+        [run] = repo.list(10, 0, None)
+        assert (run.status, run.finish_reason) == ("cancelled", "cancelled")
+        assert run.output_tokens == 1
+
+    def test_persistence_outage_does_not_change_results(self):
+        from tests.fakes.in_memory_run_repository import InMemoryRunRepository
+
+        class Down(InMemoryRunRepository):
+            def add(self, record):
+                raise RuntimeError("db down")
+
+        gen, stream, _, lc = self.make(repo=Down())
+        assert gen.execute("hi", GenerationConfig(max_new_tokens=3)).text == "fake output text"
+        items = list(stream.execute("hi", GenerationConfig(max_new_tokens=3)))
+        assert len(items) == 4
+        assert lc.state.value == "ready"

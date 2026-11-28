@@ -12,6 +12,7 @@ INFERX is an open-source engineering platform to understand, inspect, measure, c
 |---|---|---|
 | Transformers inference | v0.1 | IMPLEMENTED (see [evidence](docs/v0.1.0-verification.md)) |
 | Sampling controls, per-request timings, KV estimate | v0.2 | IMPLEMENTED (see [evidence](docs/v0.2.0-verification.md)) |
+| Model lifecycle controls and SQLite run history (v1.0.0 line, untagged) | v1.0 (plan A) | IMPLEMENTED (see [evidence](docs/v1.0.0-a-verification.md)) |
 | HTTP API and SSE streaming (no auth; local use) | v0.3 | IMPLEMENTED (see [evidence](docs/v0.3.0-verification.md)) |
 | Core learning platform | v1.0 | PLANNED |
 | Repeatable benchmarks | v2.0 | PLANNED |
@@ -55,6 +56,7 @@ Routes: `GET /health`, `GET /v1/model`, `POST /v1/tokenize`, `POST /v1/generate`
 
 ## Documentation
 
+- [Data model](docs/data-model.md) · [Lifecycle and persistence architecture](docs/architecture/v1.0.0-backend-lifecycle-persistence.md) · [Plan A verification](docs/v1.0.0-a-verification.md)
 - [API reference](docs/api.md) · [v0.3.0 verification](docs/v0.3.0-verification.md) · [v0.3.0 component graph](docs/architecture/v0.3.0-components.md)
 - [Inference mechanics](docs/inference-mechanics.md) · [v0.2.0 verification](docs/v0.2.0-verification.md) · [v0.2.0 component graph](docs/architecture/v0.2.0-components.md) · [Notebook](notebooks/01_inference_mechanics.ipynb)
 - [Approved models](docs/models.md) · [v0.1.0 verification](docs/v0.1.0-verification.md) · [v0.1.0 component graph](docs/architecture/v0.1.0-components.md)

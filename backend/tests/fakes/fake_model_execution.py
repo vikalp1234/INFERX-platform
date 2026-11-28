@@ -34,7 +34,10 @@ class FakeModelExecution:
         delay_s: float = 0.0,
         fail_after: int | None = None,
         n_pieces: int = 3,
+        load_gate: threading.Event | None = None,
     ) -> None:
+        self.load_gate = load_gate  # when set, load() blocks until the event is set
+        self.load_entered = threading.Event()
         self.n_pieces = n_pieces  # how many tokens a full generation produces
         self.delay_s = delay_s  # sleep before each streamed delta
         self.fail_after = fail_after  # raise after this many streamed deltas
@@ -50,6 +53,9 @@ class FakeModelExecution:
 
     def load(self, spec: ModelSpec) -> None:
         self.calls.append("load")
+        self.load_entered.set()
+        if self.load_gate is not None:
+            self.load_gate.wait(5)
         if self.fail_load or spec.model_id == MISSING_MODEL_ID:
             self._loaded = False
             raise ModelLoadError("model could not be loaded")

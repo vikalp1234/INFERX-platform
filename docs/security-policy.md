@@ -61,3 +61,8 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - Requests cannot select a model, load or unload models, or run code; unknown JSON fields are rejected.
 - Prompts and generated text are never written to logs or error bodies; request IDs from clients are validated before use.
 - Inputs are bounded (prompt length, output tokens, body size) and concurrency/waiting is bounded per process. Rate limiting per user arrives with identity (v3.3 / v4.0).
+
+### 10. Model control and run history (v1.0.0 Plan A)
+
+- `POST /v1/model/load|unload` are disabled by default (`INFERX_MODEL_CONTROL_ENABLED=false`) because the API has no authentication; enable them only when the API is reachable solely by trusted local users.
+- Run history stores configuration, timings, token counts and an environment snapshot. It never stores prompts, generated text or token IDs; deletion is by API (`DELETE /v1/runs/{id}`) or by removing the SQLite files. The database lives in git-ignored `backend/data/`.

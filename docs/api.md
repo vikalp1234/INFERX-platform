@@ -1,4 +1,4 @@
-# INFERX HTTP API (v0.3.0)
+# INFERX HTTP API (v0.3.0 + v1.0.0 Plan A additions)
 
 > **Trust boundary.** There is **no authentication** in v0.3.0. Run the API on loopback or a trusted network only (default bind `127.0.0.1`). Do not expose it to the public internet. Identity and tenant isolation arrive in later releases (v3.3 / v4.0). The API is not production-ready.
 
@@ -11,7 +11,12 @@ The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVIS
 | Route | Purpose |
 |---|---|
 | `GET /health` | Process liveness only; never checks the model |
-| `GET /v1/model` | `{"loaded": bool, "model_id": str, "revision": str}` |
+| `GET /v1/model` | `{"loaded": bool, "state": str, "model_id": str, "revision": str}`; `state` ∈ unloaded, loading, ready, busy, unloading, error |
+| `POST /v1/model/load` | Load the configured pinned model (idempotent). **403 `control_disabled` unless `INFERX_MODEL_CONTROL_ENABLED=true`** |
+| `POST /v1/model/unload` | Unload (idempotent). Refused with 409 `model_busy` while any inference runs. Same 403 default |
+| `GET /v1/runs` | Run history, newest first: `?limit=1..100` (default 20), `?offset>=0`, `?status=completed\|failed\|cancelled` → `{items, total, limit, offset}` |
+| `GET /v1/runs/{request_id}` | One persisted run (config, environment snapshot, raw per-token offsets, metrics; **no prompt or response text**) |
+| `DELETE /v1/runs/{request_id}` | 204, or 404 `run_not_found` |
 | `POST /v1/tokenize` | `{"prompt": str}` → `{"request_id", "token_count", "token_ids"}` |
 | `POST /v1/generate` | Blocking generation, JSON response |
 | `POST /v1/generate/stream` | Same request, Server-Sent Events response |
@@ -51,7 +56,13 @@ Always `{"error": {"code", "message", "request_id"}}`; `request_id` equals the `
 |---|---|---|
 | 422 | `invalid_request` | schema or domain validation (unknown field, bad type, empty or too long prompt, `max_new_tokens` over limit, contradictory sampling) |
 | 413 | `payload_too_large` | body over `INFERX_MAX_BODY_BYTES` |
-| 409 | `model_not_loaded` | model not loaded |
+| 409 | `model_not_loaded` | model not loaded (state `unloaded` or `error`) |
+| 409 | `model_loading` | model is loading or unloading |
+| 409 | `model_busy` | load/unload requested while inference is running |
+| 403 | `control_disabled` | load/unload while model control is disabled (default) |
+| 500 | `model_load_failed` | the model could not be loaded (state becomes `error`; retry is allowed) |
+| 404 | `run_not_found` | unknown run request ID |
+| 503 | `persistence_unavailable` | the run store failed; inference itself is unaffected |
 | 429 | `overloaded` | all slots busy and the waiting room is full (`Retry-After: 1`); inside an already-started stream a wait timeout becomes an `error` event with this code |
 | 500 | `inference_failed` | runtime failure during generation |
 | 500 | `internal_error` | anything unexpected |
@@ -94,6 +105,10 @@ stateDiagram-v2
 
 A disconnect cancels generation at the next token and frees the slot. A request still waiting for a slot notices a disconnect only when its wait ends (at most `INFERX_QUEUE_WAIT_TIMEOUT_S`).
 
+## Model lifecycle
+
+See [the v1.0.0 Plan A architecture notes](architecture/v1.0.0-backend-lifecycle-persistence.md) for the state diagram. `busy` means at least one inference (generate or stream) is running; it returns to `ready` when the last one ends, including on failure, cancellation and client disconnect. A failed load leaves the state `error`; a new `load` retries. Load/unload timeouts are not implemented yet (v1.1.x).
+
 ## Not supported yet
 
-Authentication, per-user rate limits, model load/unload endpoints, cancel-by-ID, stop sequences, chat templates, persistence.
+Authentication, per-user rate limits, load/unload timeouts, cancel-by-ID, stop sequences, chat templates, prompt/response retention (never stored), benchmarks (next v1.0.0 plan).

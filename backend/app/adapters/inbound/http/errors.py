@@ -10,12 +10,18 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.adapters.inbound.http.request_id import new_request_id
 from app.domain.exceptions import (
+    ControlDisabledError,
     InferenceFailedError,
     InferxError,
     InvalidGenerationConfigError,
     InvalidPromptError,
+    ModelBusyError,
+    ModelLoadError,
+    ModelLoadingError,
     ModelNotLoadedError,
     OverloadedError,
+    PersistenceUnavailableError,
+    RunNotFoundError,
 )
 
 
@@ -44,6 +50,18 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 422, "invalid_request", str(exc)
     if isinstance(exc, ModelNotLoadedError):
         return 409, "model_not_loaded", "model is not loaded"
+    if isinstance(exc, ModelBusyError):
+        return 409, "model_busy", "model is serving inference"
+    if isinstance(exc, ModelLoadingError):
+        return 409, "model_loading", "model is changing state"
+    if isinstance(exc, ControlDisabledError):
+        return 403, "control_disabled", "model control is disabled"
+    if isinstance(exc, ModelLoadError):
+        return 500, "model_load_failed", "model could not be loaded"
+    if isinstance(exc, RunNotFoundError):
+        return 404, "run_not_found", "run not found"
+    if isinstance(exc, PersistenceUnavailableError):
+        return 503, "persistence_unavailable", "run store unavailable"
     if isinstance(exc, OverloadedError):
         return 429, "overloaded", "server is at capacity"
     if isinstance(exc, InferenceFailedError):

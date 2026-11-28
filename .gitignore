@@ -13,6 +13,10 @@ secrets/
 
 # --- Local data, dumps, logs ---
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
+/backend/data/
 *.sqlite
 *.sqlite3
 *.dump

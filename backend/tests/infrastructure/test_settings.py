@@ -69,3 +69,22 @@ def test_v03_defaults():
 def test_v03_settings_bounds_rejected(kwargs):
     with pytest.raises(ValueError):
         Settings(_env_file=None, **kwargs)
+
+
+def test_persistence_and_device_defaults(monkeypatch):
+    monkeypatch.delenv("INFERX_DATABASE_URL", raising=False)
+    s = Settings(_env_file=None)
+    assert s.database_url == "sqlite:///./data/inferx.db"
+    assert s.db_auto_migrate is True
+    assert s.device == "cpu"
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda", "cuda:0", "mps"])
+def test_valid_devices(device):
+    assert Settings(_env_file=None, device=device).device == device
+
+
+@pytest.mark.parametrize("device", ["", "gpu", "cuda:", "cpu; rm -rf", "CUDA"])
+def test_invalid_devices_rejected(device):
+    with pytest.raises(ValueError):
+        Settings(_env_file=None, device=device)
