@@ -44,3 +44,12 @@ describe("formatDateTime", () => {
     expect(formatDateTime(new Date("nope"))).toBe("n/a");
   });
 });
+
+describe("rangeOf", () => {
+  it("ignores null and non-finite values", async () => {
+    const { rangeOf } = await import("./format");
+    expect(rangeOf([3, null, 1, Number.NaN, 2])).toEqual({ min: 1, max: 3 });
+    expect(rangeOf([null])).toBeNull();
+    expect(rangeOf([])).toBeNull();
+  });
+});

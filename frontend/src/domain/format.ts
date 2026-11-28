@@ -34,3 +34,10 @@ export function formatDateTime(date: Date): string {
   if (Number.isNaN(date.getTime())) return NA;
   return `${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
 }
+
+/** Min and max of the finite values, or null when there are none. */
+export function rangeOf(values: ReadonlyArray<number | null>): { min: number; max: number } | null {
+  const finite = values.filter((v): v is number => v !== null && Number.isFinite(v));
+  if (finite.length === 0) return null;
+  return { min: Math.min(...finite), max: Math.max(...finite) };
+}
