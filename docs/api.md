@@ -1,4 +1,4 @@
-# INFERX HTTP API (v0.3.0 + v1.0.0 Plan A additions)
+# INFERX HTTP API (v0.3.0 + v1.0.0 Plan A and B additions)
 
 > **Trust boundary.** There is **no authentication** in v0.3.0. Run the API on loopback or a trusted network only (default bind `127.0.0.1`). Do not expose it to the public internet. Identity and tenant isolation arrive in later releases (v3.3 / v4.0). The API is not production-ready.
 
@@ -17,6 +17,12 @@ The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVIS
 | `GET /v1/runs` | Run history, newest first: `?limit=1..100` (default 20), `?offset>=0`, `?status=completed\|failed\|cancelled` → `{items, total, limit, offset}` |
 | `GET /v1/runs/{request_id}` | One persisted run (config, environment snapshot, raw per-token offsets, metrics; **no prompt or response text**) |
 | `DELETE /v1/runs/{request_id}` | 204, or 404 `run_not_found` |
+| `POST /v1/benchmarks` | Run a **basic benchmark** (see below); synchronous; returns the stored record |
+| `GET /v1/benchmarks` | History, newest first: `?limit=1..100` (default 20), `?offset>=0` → `{items, total, limit, offset}` |
+| `GET /v1/benchmarks/compare?a=&b=` | Compare two records by mean per metric, with comparability `warnings` |
+| `GET /v1/benchmarks/{id}` | One record (raw observations, summaries, config, environment, limitations) |
+| `GET /v1/benchmarks/{id}/export?format=csv\|json` | CSV (one row per observation, numbers and the ID only) or the full JSON record |
+| `DELETE /v1/benchmarks/{id}` | 204, or 404 `benchmark_not_found` |
 | `POST /v1/tokenize` | `{"prompt": str}` → `{"request_id", "token_count", "token_ids"}` |
 | `POST /v1/generate` | Blocking generation, JSON response |
 | `POST /v1/generate/stream` | Same request, Server-Sent Events response |
@@ -33,6 +39,18 @@ Unknown fields are rejected. Sampling rules are those of `GenerationConfig` ([in
 ### Generate response
 
 `{"request_id", "text", "finish_reason", "prompt_tokens", "output_tokens", "metrics"}`. `finish_reason` is `stop` (end-of-sequence), `length` (`max_new_tokens` reached) or `cancelled`. `metrics` has a `value` and `provenance` per entry (`measured` or `derived_from_model_config`); TPOT and decode TPS are `null` for one output token.
+
+## Basic benchmarks (v1.0.0 Plan B)
+
+`POST /v1/benchmarks` takes the generate fields (`prompt`, `max_new_tokens`, `temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`) plus `warmup_runs` (0..5, default 1), `measured_runs` (1..20, default 5) and an optional `label` (`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$`).
+
+- **Synchronous.** The request stays open for `warmup_runs + measured_runs` generations and holds the only inference slot and the model's `busy` state for the whole run, so the model cannot be unloaded mid-benchmark and a concurrent benchmark or generate gets 429 (or waits, per the gate settings). Asynchronous benchmark jobs are a v2.0.0 item.
+- **Failure part-way:** the record is stored with `status: "failed"`, the `error_code` and the observations completed so far, and returned with HTTP 200. A model that is not loaded at the start returns 409 `model_not_loaded` and stores nothing.
+- **What is stored:** config, `prompt_tokens`, environment snapshot, raw per-token offsets of every measured run, and the fixed `limitations` list. **No prompt or generated text.**
+- **Summaries** are `n`, `min`, `mean`, `median`, `max` per metric (`ttft_ms`, `tpot_ms`, `decode_tps`, `total_ms`) over non-null values. **No percentiles.** A one-token run has `null` TPOT and decode TPS.
+- **Compare** reports `mean_a`, `mean_b`, `delta` (b − a) and `delta_percent` (`null` when the baseline mean is missing or 0) and never claims significance. `warnings` lists, with fixed texts, any difference in model, revision, prompt token count, generation config, environment or requested run count; failed records; and fewer than 3 observations.
+- **CSV** columns: `benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms` (empty cell for `null`). The label and all other text are JSON-only.
+- This is **not a benchmark protocol**: single process, sequential runs, adapter-observed timings (include tokenization, exclude queue wait).
 
 ## Streaming (SSE)
 
@@ -62,6 +80,7 @@ Always `{"error": {"code", "message", "request_id"}}`; `request_id` equals the `
 | 403 | `control_disabled` | load/unload while model control is disabled (default) |
 | 500 | `model_load_failed` | the model could not be loaded (state becomes `error`; retry is allowed) |
 | 404 | `run_not_found` | unknown run request ID |
+| 404 | `benchmark_not_found` | unknown benchmark ID (also for either ID of a comparison) |
 | 503 | `persistence_unavailable` | the run store failed; inference itself is unaffected |
 | 429 | `overloaded` | all slots busy and the waiting room is full (`Retry-After: 1`); inside an already-started stream a wait timeout becomes an `error` event with this code |
 | 500 | `inference_failed` | runtime failure during generation |
