@@ -5,9 +5,12 @@ from app.domain.models.model_spec import ModelSpec
 
 
 class GetModelStatus:
-    def __init__(self, lifecycle: ModelLifecycleService, spec: ModelSpec) -> None:
+    def __init__(
+        self, lifecycle: ModelLifecycleService, spec: ModelSpec, control_enabled: bool
+    ) -> None:
         self._lifecycle = lifecycle
         self._spec = spec
+        self._control_enabled = control_enabled
 
     def execute(self) -> ModelStatus:
         state = self._lifecycle.state
@@ -16,4 +19,5 @@ class GetModelStatus:
             state=state.value,
             model_id=self._spec.model_id,
             revision=self._spec.revision,
+            control_enabled=self._control_enabled,
         )

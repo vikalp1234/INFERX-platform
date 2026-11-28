@@ -13,6 +13,7 @@ def _response(status: ModelStatus) -> ModelStatusResponse:
         state=status.state,
         model_id=status.model_id,
         revision=status.revision,
+        control_enabled=status.control_enabled,
     )
 
 

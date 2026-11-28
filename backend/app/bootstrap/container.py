@@ -67,5 +67,7 @@ def build_container(
         gate=gate,
         run_history=RunHistory(run_repository),
         stream_generation=StreamGeneration(execution, limits, gate, lifecycle, recorder),
-        get_model_status=GetModelStatus(lifecycle, settings.to_model_spec()),
+        get_model_status=GetModelStatus(
+            lifecycle, settings.to_model_spec(), settings.model_control_enabled
+        ),
     )

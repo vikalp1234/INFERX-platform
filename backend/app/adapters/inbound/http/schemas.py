@@ -56,6 +56,7 @@ class ModelStatusResponse(BaseModel):
     state: str
     model_id: str
     revision: str
+    control_enabled: bool
 
 
 class ErrorBody(BaseModel):
