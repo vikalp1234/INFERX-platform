@@ -221,3 +221,14 @@ def test_load_while_loading_is_409_loading():
     gate.set()
     thread.join(5)
     assert client.get("/v1/model").json()["state"] == "ready"
+
+
+def test_model_status_exposes_control_enabled_on_get_load_and_unload():
+    client, _, _ = make_client(loaded=False)
+    with client:
+        assert client.get("/v1/model").json()["control_enabled"] is False
+    client, _, _ = make_client(loaded=False, model_control_enabled=True)
+    with client:
+        assert client.get("/v1/model").json()["control_enabled"] is True
+        assert client.post("/v1/model/load").json()["control_enabled"] is True
+        assert client.post("/v1/model/unload").json()["control_enabled"] is True

@@ -11,7 +11,7 @@ The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVIS
 | Route | Purpose |
 |---|---|
 | `GET /health` | Process liveness only; never checks the model |
-| `GET /v1/model` | `{"loaded": bool, "state": str, "model_id": str, "revision": str}`; `state` ∈ unloaded, loading, ready, busy, unloading, error |
+| `GET /v1/model` | `{"loaded": bool, "state": str, "model_id": str, "revision": str, "control_enabled": bool}` (`control_enabled` mirrors `INFERX_MODEL_CONTROL_ENABLED`; the load/unload responses carry the same shape); `state` ∈ unloaded, loading, ready, busy, unloading, error |
 | `POST /v1/model/load` | Load the configured pinned model (idempotent). **403 `control_disabled` unless `INFERX_MODEL_CONTROL_ENABLED=true`** |
 | `POST /v1/model/unload` | Unload (idempotent). Refused with 409 `model_busy` while any inference runs. Same 403 default |
 | `GET /v1/runs` | Run history, newest first: `?limit=1..100` (default 20), `?offset>=0`, `?status=completed\|failed\|cancelled` → `{items, total, limit, offset}` |

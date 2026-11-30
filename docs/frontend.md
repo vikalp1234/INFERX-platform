@@ -1,0 +1,80 @@
+# INFERX frontend (v1.0.0 Plan C)
+
+React + TypeScript (strict) single-page app in `frontend/`. Status: foundation, Overview dashboard and Model registry implemented; playground, visualizer and benchmark screens arrive in Plan D.
+
+## Run
+
+```bash
+cd frontend && npm ci && npm run dev          # live mode; Vite proxies /v1 and /health to http://127.0.0.1:8000
+VITE_DEMO_MODE=true npm run dev               # demo mode: labelled synthetic data, no backend needed
+npm run typecheck && npm run lint && npm test && npm run build
+```
+
+Node 22 (`frontend/.nvmrc`). The backend has **no CORS configuration**: the browser must reach `/v1` on the same origin. Dev and `preview` use the Vite proxy; production static hosting needs a same-origin reverse proxy (documented, not built).
+
+Environment: only `VITE_DEMO_MODE` and `VITE_API_BASE_URL` (default empty = same origin) are read. Nothing secret ever belongs in a `VITE_*` variable, because they are embedded in the bundle.
+
+## Layers (CLAUDE.md section 10.4), enforced by ESLint `no-restricted-imports`
+
+```mermaid
+flowchart TB
+  P[presentation: pages, components, charts]
+  A[application: InferxApi port, query hooks]
+  D[domain: types, formatting]
+  AD[adapters: HTTP client, demo client]
+  APP[app: composition root, routes]
+  P --> A
+  A --> D
+  AD --> A
+  AD --> D
+  APP --> P
+  APP --> AD
+```
+
+- `domain` imports nothing outside `domain`; `application` imports `domain` and `@tanstack/react-query`; `adapters` import `domain` and application ports; `presentation` never imports `adapters`; only `src/app/composition.ts` and `src/main.tsx` choose adapters.
+- `dangerouslySetInnerHTML` is banned by lint: every API string is rendered as text.
+
+## Dependencies and licenses
+
+Production dependencies (versions from `package-lock.json`, licenses read from each package's `package.json`):
+
+| Package | Version | License |
+|---|---|---|
+| react / react-dom | 19.3.1 | MIT |
+| react-router-dom | 7.18.7 | MIT |
+| @tanstack/react-query | 5.108.4 | MIT |
+| recharts | 3.11.2 | MIT |
+
+The full production tree has 49 packages: 36 MIT, 11 ISC, 1 BSD-3-Clause and one compound `MIT AND ISC AND BSD-3-Clause` (`victory-vendor`, bundled d3 modules). Command used: a Python one-off over the non-`dev` entries of `package-lock.json`. No GPL/AGPL/unknown licenses were found; the maintainer should still review.
+
+Tooling notes (decisions): TypeScript is pinned to `~6.0.3` because `typescript-eslint@8.74` supports `<6.1.0`. The lockfile was generated with npm 11.21.3 (`npx npm@11.21.3 install`) because the npm 11.2 on the dev machine crashes resolving vitest 4/5; `npm ci` consumes the lockfile as-is. `vitest-axe` provides the accessibility matcher.
+
+## Folder layout
+
+```text
+frontend/src/
+  domain/          pure types and formatting (Metric, Provenance, ModelStatus, RunSummary, ApiError, APPROVED_MODEL)
+  application/     InferxApi port, ApiProvider/useApi, query hooks (useModelStatus polls every 2 s while visible, useRuns), mutations
+  adapters/http/   HttpInferxApi: snake_case DTOs -> domain types, error envelope parsing
+  adapters/demo/   DemoInferxApi + synthetic fixtures (provenance "demo")
+  infrastructure/  loadConfig (the two allowed VITE_ variables)
+  presentation/    layout (shell, banners), components (MetricValue, badges, dialog, controls), charts, pages
+  app/             composition root (only place adapters are chosen), routes, App
+  test/            MSW server, fake API, render helpers
+```
+
+## Demo-mode contract
+
+1. Selected only by `VITE_DEMO_MODE=true`. 2. `DemoInferxApi` never touches the network. 3. A persistent "Demo mode — sample data, not measurements" banner appears on every route; every metric shows a `demo` badge; fixtures say in their header that every value is invented. 4. In live mode there is no fallback: a failing backend shows "Backend unreachable" and, on a cold load, a "Could not load runs" error with no table. 5. Load/unload are refused in demo mode.
+
+## Metrics on screen
+
+`MetricValue` is the only component that renders a metric; it always shows a provenance badge (`measured`, `derived`, `demo`). A `null` TPOT/decode TPS (one-token run) renders "n/a (needs ≥ 2 output tokens)", never 0. Metric definitions and the request-start boundary sit under the chart; the chart is `aria-hidden` and the runs table plus a summary sentence are its text alternative.
+
+## Adding a page or an adapter
+
+Page: add a component under `presentation/pages`, a route in `app/routes.tsx` and a nav link in `AppShell` (no dead links). Adapter: implement `InferxApi`, add it to `app/composition.ts` behind an explicit config flag, never as a fallback, and add a port-level test. Presentation must not import adapters (lint enforces it).
+
+## Accessibility notes
+
+Skip link and landmarks; `aria-current="page"` on the active nav link; labelled controls; a focus-trapped confirm dialog (Escape cancels, focus returns to the opener); `vitest-axe` checks on the dashboard, definitions and registry. Not verified with a screen reader.

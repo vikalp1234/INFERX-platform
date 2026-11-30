@@ -16,7 +16,14 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - SQLite table `benchmark_runs` (Alembic migration 0002); new error code `benchmark_not_found`.
 - Summaries are n/min/mean/median/max only; every record carries a fixed limitations list ("not a benchmark protocol", "no percentiles").
 
+### Added (v1.0.0 line, Plan C: frontend foundation)
+- `frontend/`: React + TypeScript (strict) app with Vite, Tailwind, Recharts, React Router and TanStack Query; layered per Clean Architecture with ESLint-enforced boundaries; Vitest, Testing Library, MSW and axe tests; a `frontend` CI job.
+- Overview dashboard (model status, recent runs, TTFT/decode TPS chart with text alternative, metric definitions) and Model registry page with guarded load/unload controls.
+- Labelled demo mode (`VITE_DEMO_MODE=true`): synthetic data, persistent banner, `demo` badge on every number; live mode never falls back to demo data.
+- Backend: `control_enabled` on `GET /v1/model` and the load/unload responses (additive).
+
 ### Security
+- Frontend: no secrets in the bundle, text-only rendering (`dangerouslySetInnerHTML` banned), same-origin API access (no backend CORS).
 - Model control is off by default; run history never stores prompts or generated text.
 
 ## [0.3.0] - 2026-11-28

@@ -14,6 +14,7 @@ INFERX is an open-source engineering platform to understand, inspect, measure, c
 | Sampling controls, per-request timings, KV estimate | v0.2 | IMPLEMENTED (see [evidence](docs/v0.2.0-verification.md)) |
 | Model lifecycle controls and SQLite run history (v1.0.0 line, untagged) | v1.0 (plan A) | IMPLEMENTED (see [evidence](docs/v1.0.0-a-verification.md)) |
 | Basic benchmarks API: warm-up + N runs, history, comparison, CSV/JSON export (v1.0.0 line, untagged; no UI yet) | v1.0 (plan B) | IMPLEMENTED (see [evidence](docs/v1.0.0-b-verification.md)) |
+| Frontend foundation, dashboard and model registry (v1.0.0 line, untagged) | v1.0 (plan C) | IMPLEMENTED (see [evidence](docs/v1.0.0-c-verification.md)) |
 | HTTP API and SSE streaming (no auth; local use) | v0.3 | IMPLEMENTED (see [evidence](docs/v0.3.0-verification.md)) |
 | Core learning platform | v1.0 | PLANNED |
 | Repeatable benchmarks | v2.0 | PLANNED |
@@ -54,6 +55,15 @@ curl -N -X POST http://127.0.0.1:8000/v1/generate/stream \
 ```
 
 Routes: `GET /health`, `GET /v1/model`, `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`. See the [API reference](docs/api.md).
+
+## Frontend (v1.0.0 line)
+
+```bash
+cd frontend && npm ci && npm run dev        # http://localhost:5173, proxies /v1 to the backend on :8000
+VITE_DEMO_MODE=true npm run dev             # labelled demo data, no backend needed
+```
+
+See [frontend docs](docs/frontend.md) · [architecture](docs/architecture/v1.0.0-frontend-foundation.md) · [Plan C verification](docs/v1.0.0-c-verification.md).
 
 ## Documentation
 
