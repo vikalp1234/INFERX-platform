@@ -11,6 +11,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `GET /v1/runs`, `GET /v1/runs/{id}`, `DELETE /v1/runs/{id}`; new error codes `model_busy`, `model_loading`, `control_disabled`, `model_load_failed`, `run_not_found`, `persistence_unavailable`.
 - New dependencies: `sqlalchemy`, `alembic`. New settings: `INFERX_DATABASE_URL`, `INFERX_DB_AUTO_MIGRATE`, `INFERX_DEVICE`.
 
+### Added (v1.0.0 line, Plan B: basic benchmarks)
+- `POST /v1/benchmarks` (warm-up + N measured runs, synchronous, raw per-token offsets kept), `GET /v1/benchmarks`, `GET /v1/benchmarks/{id}`, `DELETE`, `GET /v1/benchmarks/compare?a=&b=` (means, deltas and comparability warnings, no significance claims) and `GET /v1/benchmarks/{id}/export?format=csv|json`.
+- SQLite table `benchmark_runs` (Alembic migration 0002); new error code `benchmark_not_found`.
+- Summaries are n/min/mean/median/max only; every record carries a fixed limitations list ("not a benchmark protocol", "no percentiles").
+
 ### Security
 - Model control is off by default; run history never stores prompts or generated text.
 

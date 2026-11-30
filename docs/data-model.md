@@ -1,4 +1,4 @@
-# Data model (v1.0.0 Plan A)
+# Data model (v1.0.0 Plans A and B)
 
 SQLite, single instance, created and upgraded by Alembic (`backend/migrations`). Default file `backend/data/inferx.db` (git-ignored). Set `INFERX_DATABASE_URL` to change it; `INFERX_DB_AUTO_MIGRATE=true` (default) runs `upgrade head` at API startup. Multi-instance deployments must migrate separately.
 
@@ -25,6 +25,31 @@ erDiagram
     string source "live"
   }
 ```
+
+## Benchmarks (Plan B, migration 0002)
+
+```mermaid
+erDiagram
+  benchmark_runs {
+    string benchmark_id PK "server-generated uuid4 hex"
+    datetime created_at "UTC"
+    string label "optional, validated, JSON-only on export"
+    string status "completed | failed"
+    string error_code "null unless failed"
+    string model_id
+    string revision
+    int prompt_tokens
+    json config "generation config used"
+    int warmup_runs "requested"
+    int measured_runs "requested"
+    json observations "per measured run: metrics + token_offsets_ns"
+    json environment
+    json limitations "fixed list: not a protocol, no percentiles"
+    string source "live"
+  }
+```
+
+Summaries are computed from `observations` on read; they are not stored. Like `inference_runs`, the table holds no prompt text, generated text or token IDs.
 
 ## What is not stored
 
