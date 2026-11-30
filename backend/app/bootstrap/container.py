@@ -1,17 +1,25 @@
 from dataclasses import dataclass
 
 from app.adapters.outbound.inference.transformers_adapter import TransformersInferenceAdapter
+from app.adapters.outbound.persistence.sqlalchemy_benchmark_repository import (
+    SqlAlchemyBenchmarkRepository,
+)
 from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
+from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.run_repository import RunRepository
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.services.run_recorder import RunRecorder
+from app.application.use_cases.benchmark_history import BenchmarkHistory
+from app.application.use_cases.compare_benchmarks import CompareBenchmarks
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
+from app.application.use_cases.export_benchmark import ExportBenchmark
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_model_status import GetModelStatus
 from app.application.use_cases.load_model import LoadModel
 from app.application.use_cases.model_control import ModelControl
+from app.application.use_cases.run_benchmark import RunBenchmark
 from app.application.use_cases.run_history import RunHistory
 from app.application.use_cases.stream_generation import StreamGeneration
 from app.application.use_cases.tokenize_prompt import TokenizePrompt
@@ -36,24 +44,31 @@ class Container:
     stream_generation: StreamGeneration
     run_history: RunHistory
     get_model_status: GetModelStatus
+    run_benchmark: RunBenchmark
+    benchmark_history: BenchmarkHistory
+    compare_benchmarks: CompareBenchmarks
+    export_benchmark: ExportBenchmark
 
 
 def build_container(
     settings: Settings,
     execution: ModelExecutionPort | None = None,
     run_repository: RunRepository | None = None,
+    benchmark_repository: BenchmarkRepository | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
     execution = execution or TransformersInferenceAdapter(device=settings.device)
-    if run_repository is None:
-        engine = build_engine(settings.database_url)
-        run_repository = SqlAlchemyRunRepository(build_session_factory(engine))
+    if run_repository is None or benchmark_repository is None:
+        sessions = build_session_factory(build_engine(settings.database_url))
+        run_repository = run_repository or SqlAlchemyRunRepository(sessions)
+        benchmark_repository = benchmark_repository or SqlAlchemyBenchmarkRepository(sessions)
     recorder = RunRecorder(
         run_repository, SystemEnvironmentProbe(settings.device), settings.to_model_spec()
     )
     limits = settings.to_input_limits()
     gate = RequestGate(settings.to_gate_config())
     lifecycle = ModelLifecycleService(execution, settings.to_model_spec())
+    probe = SystemEnvironmentProbe(settings.device)
     return Container(
         settings=settings,
         execution=execution,
@@ -70,4 +85,16 @@ def build_container(
         get_model_status=GetModelStatus(
             lifecycle, settings.to_model_spec(), settings.model_control_enabled
         ),
+        run_benchmark=RunBenchmark(
+            execution,
+            limits,
+            gate,
+            lifecycle,
+            benchmark_repository,
+            probe,
+            settings.to_model_spec(),
+        ),
+        benchmark_history=BenchmarkHistory(benchmark_repository),
+        compare_benchmarks=CompareBenchmarks(benchmark_repository),
+        export_benchmark=ExportBenchmark(benchmark_repository),
     )

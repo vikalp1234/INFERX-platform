@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.adapters.inbound.http.benchmarks import benchmarks_router
 from app.adapters.inbound.http.body_limit import BodyLimitMiddleware
 from app.adapters.inbound.http.dependencies import ApiDependencies
 from app.adapters.inbound.http.errors import register_error_handlers
@@ -50,6 +51,10 @@ def create_app(container: Container | None = None) -> FastAPI:
         model_control=container.model_control,
         run_history=container.run_history,
         estimate_kv_cache=container.estimate_kv_cache,
+        run_benchmark=container.run_benchmark,
+        benchmark_history=container.benchmark_history,
+        compare_benchmarks=container.compare_benchmarks,
+        export_benchmark=container.export_benchmark,
     )
     # Added last = outermost: the request ID is set before anything else runs.
     app.add_middleware(BodyLimitMiddleware, max_bytes=container.settings.max_body_bytes)
@@ -61,4 +66,5 @@ def create_app(container: Container | None = None) -> FastAPI:
     app.include_router(generate_router)
     app.include_router(stream_router)
     app.include_router(runs_router)
+    app.include_router(benchmarks_router)
     return app

@@ -49,6 +49,16 @@ class GenerationConfig:
     def is_greedy(self) -> bool:
         return self.temperature == 0.0
 
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "max_new_tokens": self.max_new_tokens,
+            "temperature": self.temperature,
+            "top_k": self.top_k,
+            "top_p": self.top_p,
+            "repetition_penalty": self.repetition_penalty,
+            "seed": self.seed,
+        }
+
 
 @dataclass(frozen=True)
 class GenerationResult:

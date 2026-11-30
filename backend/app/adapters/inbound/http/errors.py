@@ -10,9 +10,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.adapters.inbound.http.request_id import new_request_id
 from app.domain.exceptions import (
+    BenchmarkNotFoundError,
     ControlDisabledError,
     InferenceFailedError,
     InferxError,
+    InvalidBenchmarkConfigError,
     InvalidGenerationConfigError,
     InvalidPromptError,
     ModelBusyError,
@@ -46,7 +48,9 @@ def error_response(
 
 def describe_error(exc: Exception) -> tuple[int, str, str]:
     """Map an exception to (status, code, message). Never includes user input."""
-    if isinstance(exc, InvalidPromptError | InvalidGenerationConfigError):
+    if isinstance(
+        exc, InvalidPromptError | InvalidGenerationConfigError | InvalidBenchmarkConfigError
+    ):
         return 422, "invalid_request", str(exc)
     if isinstance(exc, ModelNotLoadedError):
         return 409, "model_not_loaded", "model is not loaded"
@@ -60,6 +64,8 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 500, "model_load_failed", "model could not be loaded"
     if isinstance(exc, RunNotFoundError):
         return 404, "run_not_found", "run not found"
+    if isinstance(exc, BenchmarkNotFoundError):
+        return 404, "benchmark_not_found", "benchmark not found"
     if isinstance(exc, PersistenceUnavailableError):
         return 503, "persistence_unavailable", "run store unavailable"
     if isinstance(exc, OverloadedError):

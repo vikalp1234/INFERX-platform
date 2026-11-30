@@ -35,7 +35,10 @@ class FakeModelExecution:
         fail_after: int | None = None,
         n_pieces: int = 3,
         load_gate: threading.Event | None = None,
+        fail_generate_after: int | None = None,
     ) -> None:
+        self.fail_generate_after = fail_generate_after  # generate() raises after this many ok calls
+        self.generate_ok = 0
         self.load_gate = load_gate  # when set, load() blocks until the event is set
         self.load_entered = threading.Event()
         self.n_pieces = n_pieces  # how many tokens a full generation produces
@@ -99,8 +102,11 @@ class FakeModelExecution:
         self.calls.append("generate")
         if not self._loaded:
             raise ModelNotLoadedError("model is not loaded")
-        if self.fail_generate:
+        if self.fail_generate or (
+            self.fail_generate_after is not None and self.generate_ok >= self.fail_generate_after
+        ):
             raise InferenceFailedError("generation failed")
+        self.generate_ok += 1
         self.configs.append(config)
         pieces = self._pieces(config)
         return self._result(prompt, config, pieces, self._finish_reason(config, len(pieces)))

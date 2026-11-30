@@ -95,3 +95,70 @@ class RunListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class BenchmarkRequest(GenerateRequest):
+    warmup_runs: int = 1
+    measured_runs: int = 5
+    label: str | None = None
+
+
+class BenchmarkObservationResponse(BaseModel):
+    index: int
+    output_tokens: int
+    ttft_ms: float | None
+    tpot_ms: float | None
+    decode_tps: float | None
+    total_ms: float
+    token_offsets_ns: list[int]
+
+
+class MetricSummaryResponse(BaseModel):
+    n: int
+    min: float | None
+    mean: float | None
+    median: float | None
+    max: float | None
+
+
+class BenchmarkResponse(BaseModel):
+    benchmark_id: str
+    created_at: datetime
+    label: str | None
+    status: str
+    error_code: str | None
+    model_id: str
+    revision: str
+    prompt_tokens: int
+    config: dict[str, Any]
+    warmup_runs: int
+    measured_runs: int
+    observations: list[BenchmarkObservationResponse]
+    summaries: dict[str, MetricSummaryResponse]
+    environment: dict[str, str]
+    limitations: list[str]
+    source: str
+
+
+class BenchmarkListResponse(BaseModel):
+    items: list[BenchmarkResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class MetricComparisonResponse(BaseModel):
+    metric: str
+    n_a: int
+    n_b: int
+    mean_a: float | None
+    mean_b: float | None
+    delta: float | None
+    delta_percent: float | None
+
+
+class ComparisonResponse(BaseModel):
+    a: str
+    b: str
+    metrics: list[MetricComparisonResponse]
+    warnings: list[str]

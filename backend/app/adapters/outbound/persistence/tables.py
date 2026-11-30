@@ -53,3 +53,24 @@ class InferenceRunRow(Base):
     total_ms: Mapped[float | None] = mapped_column(Float)
     environment: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
+
+
+class BenchmarkRunRow(Base):
+    __tablename__ = "benchmark_runs"
+    __table_args__ = (Index("ix_benchmark_runs_created_at", "created_at"),)
+
+    benchmark_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    model_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    revision: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    warmup_runs: Mapped[int] = mapped_column(Integer, nullable=False)
+    measured_runs: Mapped[int] = mapped_column(Integer, nullable=False)
+    observations: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    environment: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
+    limitations: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
