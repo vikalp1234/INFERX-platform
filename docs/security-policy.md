@@ -74,3 +74,10 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **Text-only rendering.** API strings (model ID, error messages) are rendered as text; `dangerouslySetInnerHTML` is banned by lint and a test feeds an `<img onerror>` payload through the UI.
 - **Same-origin only.** The backend has no CORS configuration, so the browser must reach the API on the same origin (dev proxy or a production reverse proxy). Do not add a wildcard CORS policy to work around this; the API has no authentication until later releases.
 - **Dependencies:** `package-lock.json` is committed and CI uses `npm ci`; production licenses are listed in `docs/frontend.md`.
+
+### 12. Playground, visualizer and benchmark UI (v1.0.0 Plan D)
+
+- **Prompt and output stay in memory.** They are not written to `localStorage`, `sessionStorage`, cookies, URLs or console output; the tokenize query is not retained beyond the view. A test asserts storage and cookies after a full run. The backend never stores text either (runs and benchmarks hold config, token counts, offsets and metrics only).
+- **Text-only rendering.** Streamed tokens, token pieces, error messages and benchmark labels are rendered as text (`white-space: pre-wrap` for output); tests feed `<img onerror>` payloads through every surface. Model output is never interpreted as Markdown or HTML.
+- **Token pieces** returned by `/v1/tokenize` are the caller's own text echoed back; they are not logged or stored.
+- **Benchmarks** run on the server and cannot be cancelled; the API still has no authentication, so a user who can reach it can start one. Keep it on loopback or a trusted network.

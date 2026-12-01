@@ -4,6 +4,25 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-01
+
+A learning and measurement platform for local or trusted use. It has no authentication and is **not production-ready** (that is v4.0.0). Evidence and the "not verified" list: [docs/v1.0.0-verification.md](docs/v1.0.0-verification.md).
+
+### Added (Plan D: playground, visualizer, benchmark lab)
+- Playground: streaming generation over SSE with Stop, validation mirroring the server, a debounced prompt-token estimate, TTFT/TPOT/decode TPS/total (`measured`) and the KV-cache estimate (`derived`); prompts and output stay in memory only.
+- Visualizer: real token pieces with visible whitespace, a per-token run timeline from the stored offsets (with a table alternative), the KV estimate for the last run and an "Illustrative, not measured" prefill/decode diagram.
+- Benchmark Lab: run (warm-up + N), history, raw-observation chart (no percentiles), comparison with warnings first, CSV/JSON export, delete with confirmation; the UI states that a running benchmark cannot be cancelled.
+- Chunk-safe SSE parser and `streamGenerate` (pre-stream errors as `ApiError`, `stream_ended_unexpectedly`, `network_error`, abort cancels the reader); demo adapter with a synthetic stream, benchmarks and run detail (demo mode cannot run or delete benchmarks).
+- Five-page navigation with route-level code splitting (largest chunk 393 kB; Plan C's 799 kB chunk and its build warning are gone), focus moves to the page content on navigation, axe sweep over every page in loaded, error and demo states.
+- End-to-end test (`npm run e2e`, CI job `e2e`): the real HTTP client against a real uvicorn process with the fake model.
+- Docs: user guide, playground/visualizer architecture graphs, release-gate verification.
+
+### Changed
+- Backend (additive): `POST /v1/tokenize` also returns `tokens: [{id, text}]`; `token_ids` and `token_count` are unchanged.
+
+### Fixed
+- No horizontal page scroll at 375 px: the nav wraps, single-column grids can shrink, scroll containers are positioned (the Overview page had this problem since Plan C).
+
 ### Added (v1.0.0 line, Plan A: lifecycle and persistence)
 - Model lifecycle state machine (`unloaded`, `loading`, `ready`, `busy`, `unloading`, `error`) with `state` on `GET /v1/model`; unload and load are refused while inference runs.
 - `POST /v1/model/load` and `POST /v1/model/unload`, disabled by default (`INFERX_MODEL_CONTROL_ENABLED`).
@@ -23,6 +42,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Backend: `control_enabled` on `GET /v1/model` and the load/unload responses (additive).
 
 ### Security
+- Prompt text and generated output are never written to browser storage, URLs or the query cache beyond the live view; the backend never stores them either.
 - Frontend: no secrets in the bundle, text-only rendering (`dangerouslySetInnerHTML` banned), same-origin API access (no backend CORS).
 - Model control is off by default; run history never stores prompts or generated text.
 

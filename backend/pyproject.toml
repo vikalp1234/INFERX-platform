@@ -1,6 +1,6 @@
 [project]
 name = "inferx-backend"
-version = "0.0.0"
+version = "1.0.0"
 description = "INFERX backend (pre-release skeleton)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
