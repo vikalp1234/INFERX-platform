@@ -1,4 +1,4 @@
-import type { GenerateRequest } from "./generation";
+import { type GenerateRequest, validateGenerateRequest } from "./generation";
 
 export interface BenchmarkRequest extends GenerateRequest {
   warmupRuns: number;
@@ -74,3 +74,22 @@ export interface ExportedFile {
 }
 
 export const BENCHMARK_METRICS: readonly BenchmarkMetricKey[] = ["ttft_ms", "tpot_ms", "decode_tps", "total_ms"];
+
+export const MAX_WARMUP_RUNS = 5;
+export const MAX_MEASURED_RUNS = 20;
+/** Same pattern the server enforces for labels. */
+export const LABEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
+
+export function validateBenchmarkRequest(r: BenchmarkRequest): string[] {
+  const problems = validateGenerateRequest(r);
+  if (!Number.isInteger(r.warmupRuns) || r.warmupRuns < 0 || r.warmupRuns > MAX_WARMUP_RUNS) {
+    problems.push(`Number of warm-up runs must be an integer from 0 to ${MAX_WARMUP_RUNS}.`);
+  }
+  if (!Number.isInteger(r.measuredRuns) || r.measuredRuns < 1 || r.measuredRuns > MAX_MEASURED_RUNS) {
+    problems.push(`Number of measured runs must be an integer from 1 to ${MAX_MEASURED_RUNS}.`);
+  }
+  if (r.label !== null && !LABEL_PATTERN.test(r.label)) {
+    problems.push("Label must start with a letter or digit and use only letters, digits, spaces, dots, dashes or underscores (max 64 characters).");
+  }
+  return problems;
+}

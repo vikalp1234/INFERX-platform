@@ -39,6 +39,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               </NavLink>
             </li>
             <li>
+              <NavLink to="/benchmarks" className={linkClass}>
+                Benchmarks
+              </NavLink>
+            </li>
+            <li>
               <NavLink to="/registry" className={linkClass}>
                 Model registry
               </NavLink>

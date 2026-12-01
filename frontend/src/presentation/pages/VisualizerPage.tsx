@@ -2,7 +2,6 @@ import { useId, useMemo, useState } from "react";
 import { useApi } from "../../application/api-context";
 import { useLastRun } from "../../application/last-run-context";
 import { useRun, useRuns } from "../../application/queries";
-import { ApiError } from "../../domain/api-error";
 import { MAX_PROMPT_CHARS } from "../../domain/generation";
 import { formatDateTime } from "../../domain/format";
 import type { Metric } from "../../domain/provenance";
@@ -11,24 +10,9 @@ import { type RunTimeline, buildTimeline } from "../../domain/timeline";
 import type { TokenizeResult } from "../../domain/tokenize";
 import { TokenTimelineChart } from "../charts/TokenTimelineChart";
 import { MetricValue } from "../components/MetricValue";
+import { ErrorAlert as Alert, type Failure, toFailure } from "../components/ErrorAlert";
 import { PhaseDiagram } from "../components/PhaseDiagram";
 import { TokenChips } from "../components/TokenChips";
-
-type Failure = { message: string; requestId: string | null };
-
-function toFailure(err: unknown): Failure {
-  if (err instanceof ApiError) return { message: err.message, requestId: err.requestId };
-  return { message: "Something went wrong.", requestId: null };
-}
-
-function Alert({ failure }: { failure: Failure }) {
-  return (
-    <div role="alert" className="rounded p-3" style={{ background: "var(--err-bg)", color: "var(--err-fg)" }}>
-      <p className="m-0">{failure.message}</p>
-      {failure.requestId ? <p className="m-0 text-sm">Request ID: {failure.requestId}</p> : null}
-    </div>
-  );
-}
 
 function TokenizationSection() {
   const api = useApi();

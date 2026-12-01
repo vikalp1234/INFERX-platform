@@ -47,7 +47,7 @@ describe("navigation and landmarks", () => {
     renderApp(makeApi(), "/registry");
     const nav = screen.getByRole("navigation", { name: /main/i });
     const links = Array.from(nav.querySelectorAll("a"));
-    expect(links.map((a) => a.textContent)).toEqual(["Overview", "Playground", "Visualizer", "Model registry"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Overview", "Playground", "Visualizer", "Benchmarks", "Model registry"]);
     expect(screen.getByRole("link", { name: "Model registry" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
     await screen.findByRole("main");
@@ -64,6 +64,8 @@ describe("navigation and landmarks", () => {
     expect(screen.getByRole("link", { name: "Playground" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Visualizer" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Benchmarks" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Model registry" })).toHaveFocus();
   });
