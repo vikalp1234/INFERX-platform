@@ -1,5 +1,7 @@
 import importlib.metadata
 import platform
+import tomllib
+from pathlib import Path
 
 
 def _version(package: str) -> str:
@@ -9,6 +11,18 @@ def _version(package: str) -> str:
         return "not installed"
 
 
+def _inferx_version() -> str:
+    """Installed metadata first; a source checkout (not installed) reads backend/pyproject.toml."""
+    installed = _version("inferx-backend")
+    if installed != "not installed":
+        return installed
+    try:
+        pyproject = Path(__file__).resolve().parents[3] / "pyproject.toml"
+        return str(tomllib.loads(pyproject.read_text())["project"]["version"])
+    except (OSError, KeyError, tomllib.TOMLDecodeError):
+        return "unknown"
+
+
 class SystemEnvironmentProbe:
     """Reads installed package versions from metadata; never imports torch/transformers."""
 
@@ -16,9 +30,8 @@ class SystemEnvironmentProbe:
         self._device = device
 
     def snapshot(self) -> dict[str, str]:
-        inferx = _version("inferx-backend")
         return {
-            "inferx_version": "unknown" if inferx == "not installed" else inferx,
+            "inferx_version": _inferx_version(),
             "python": platform.python_version(),
             "platform": platform.platform(),
             "device": self._device,

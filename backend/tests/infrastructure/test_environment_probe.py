@@ -32,3 +32,17 @@ def test_probe_does_not_import_torch():
     already = "torch" in sys.modules
     SystemEnvironmentProbe(device="cpu").snapshot()
     assert already or "torch" not in sys.modules
+
+
+def test_inferx_version_falls_back_to_pyproject_when_not_installed(monkeypatch):
+    real = importlib.metadata.version
+
+    def fake_version(name):
+        if name == "inferx-backend":
+            raise importlib.metadata.PackageNotFoundError(name)
+        return real(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", fake_version)
+    version = SystemEnvironmentProbe(device="cpu").snapshot()["inferx_version"]
+    assert version != "unknown"
+    assert version[0].isdigit()

@@ -240,3 +240,11 @@ def test_model_status_exposes_control_enabled_on_get_load_and_unload():
         assert client.get("/v1/model").json()["control_enabled"] is True
         assert client.post("/v1/model/load").json()["control_enabled"] is True
         assert client.post("/v1/model/unload").json()["control_enabled"] is True
+
+
+def test_interactive_docs_are_disabled_in_production():
+    dev, _, _ = make_client()
+    prod, _, _ = make_client(env="production")
+    assert dev.get("/docs").status_code == 200
+    assert prod.get("/docs").status_code == 404
+    assert prod.get("/openapi.json").status_code == 404

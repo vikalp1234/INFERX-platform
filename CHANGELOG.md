@@ -4,6 +4,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+- `inferx_version` in environment snapshots now reports the real version in a source checkout instead of "unknown".
+
+### Security
+- FastAPI interactive docs (`/docs`, `/redoc`, `/openapi.json`) are not served when `INFERX_ENV=production`.
+
 ## [1.0.0] - 2026-12-01
 
 A learning and measurement platform for local or trusted use. It has no authentication and is **not production-ready** (that is v4.0.0). Evidence and the "not verified" list: [docs/v1.0.0-verification.md](docs/v1.0.0-verification.md).
