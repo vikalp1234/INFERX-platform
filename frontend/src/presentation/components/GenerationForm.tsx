@@ -52,7 +52,7 @@ export function GenerationForm({ streaming, disabledReason, onSubmit, onStop, on
   };
 
   return (
-    <form onSubmit={onFormSubmit} noValidate aria-label="Generation settings" className="grid gap-4">
+    <form onSubmit={onFormSubmit} noValidate aria-label="Generation settings" className="grid grid-cols-1 gap-4">
       <div className="flex flex-col gap-1">
         <label htmlFor={promptId} className="font-medium">
           Prompt

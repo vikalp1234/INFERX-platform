@@ -3,7 +3,7 @@ import { MetricValue } from "./MetricValue";
 
 export function GenerationMetricsPanel({ metrics }: { metrics: GenerationMetrics }) {
   return (
-    <section aria-labelledby="metrics-heading" className="grid gap-2">
+    <section aria-labelledby="metrics-heading" className="grid grid-cols-1 gap-2">
       <h2 id="metrics-heading" className="text-lg font-semibold">
         Run metrics
       </h2>

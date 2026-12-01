@@ -45,7 +45,7 @@ export function PlaygroundPage() {
   const disabledReason = notReady ? "The model is not loaded, so it cannot generate." : null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <h1 className="text-2xl font-bold">Playground</h1>
       <p className="m-0">Send a prompt to the model and watch the response stream in, with per-run timing.</p>
       <GenerationForm streaming={streaming} disabledReason={disabledReason} onSubmit={start} onStop={stop} onPromptChange={setPrompt} />

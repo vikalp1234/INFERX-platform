@@ -53,7 +53,7 @@ export function BenchmarkForm({ running, elapsedSeconds, disabledReason, onSubmi
   };
 
   return (
-    <form onSubmit={submit} noValidate aria-label="Benchmark settings" className="grid gap-4">
+    <form onSubmit={submit} noValidate aria-label="Benchmark settings" className="grid grid-cols-1 gap-4">
       <p className="m-0 text-sm">{BENCHMARK_LIMITS_COPY}</p>
       <div className="flex flex-col gap-1">
         <label htmlFor={promptId} className="font-medium">

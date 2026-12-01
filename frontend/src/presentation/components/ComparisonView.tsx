@@ -10,7 +10,7 @@ const LABELS = { ttft_ms: "TTFT", tpot_ms: "TPOT", decode_tps: "Decode TPS", tot
 export function ComparisonView({ comparison, provenance }: { comparison: BenchmarkComparison; provenance: Provenance }) {
   const id = useId();
   return (
-    <section aria-labelledby={`${id}-h`} className="grid gap-3">
+    <section aria-labelledby={`${id}-h`} className="grid grid-cols-1 gap-3">
       <h2 id={`${id}-h`} className="text-xl font-semibold">
         Comparison
       </h2>
@@ -26,7 +26,7 @@ export function ComparisonView({ comparison, provenance }: { comparison: Benchma
       ) : (
         <p className="m-0 text-sm">No comparability warnings. These are means of a few runs, not a statistical test.</p>
       )}
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Mean per metric for A and B, and B minus A</caption>
           <thead>

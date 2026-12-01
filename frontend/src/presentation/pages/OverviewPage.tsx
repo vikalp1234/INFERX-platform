@@ -98,7 +98,7 @@ function RecentRuns() {
   }
   return (
     <section aria-label="Recent runs section" className="mt-6">
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="mb-2 text-left text-lg font-semibold">Recent runs</caption>
           <thead>

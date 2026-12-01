@@ -44,12 +44,12 @@ export function BenchmarkPage() {
   };
 
   return (
-    <div className="grid gap-8">
+    <div className="grid grid-cols-1 gap-8">
       <h1 className="text-2xl font-bold">Benchmark Lab</h1>
       <BenchmarkForm running={runner.isRunning} elapsedSeconds={runner.elapsedSeconds} disabledReason={demo ? DEMO_REASON : null} onSubmit={(req) => runner.run(req, (record) => setSelected(record.benchmarkId))} />
       {runner.error ? <ErrorAlert failure={toFailure(runner.error)} /> : null}
 
-      <section aria-labelledby={`${id}-hist`} className="grid gap-3">
+      <section aria-labelledby={`${id}-hist`} className="grid grid-cols-1 gap-3">
         <h2 id={`${id}-hist`} className="text-xl font-semibold">
           History
         </h2>
@@ -57,7 +57,7 @@ export function BenchmarkPage() {
         {list.isError ? <ErrorAlert failure={toFailure(list.error)} /> : null}
         {list.isSuccess && items.length === 0 ? <p>No benchmarks yet — run a small one above.</p> : null}
         {items.length > 0 ? (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table aria-label="Benchmark history" className="w-full text-left text-sm">
               <thead>
                 <tr>
@@ -108,7 +108,7 @@ export function BenchmarkPage() {
       {remove.isError ? <ErrorAlert failure={toFailure(remove.error)} /> : null}
 
       {items.length >= 2 ? (
-        <section aria-labelledby={`${id}-cmp`} className="grid gap-3">
+        <section aria-labelledby={`${id}-cmp`} className="grid grid-cols-1 gap-3">
           <h2 id={`${id}-cmp`} className="text-xl font-semibold">
             Compare two benchmarks
           </h2>

@@ -10,7 +10,7 @@ const STATUS: Partial<Record<GenerationState["phase"], string>> = {
 export function StreamOutput({ state }: { state: GenerationState }) {
   const status = state.phase === "error" ? "Generation failed" : STATUS[state.phase];
   return (
-    <section aria-labelledby="output-heading" className="grid gap-2">
+    <section aria-labelledby="output-heading" className="grid grid-cols-1 gap-2">
       <h2 id="output-heading" className="text-lg font-semibold">
         Output
       </h2>

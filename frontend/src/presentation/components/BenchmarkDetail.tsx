@@ -37,7 +37,7 @@ export function BenchmarkDetail({ record, exportFile, canDelete, deleteReason, o
   const provenance: Provenance = record.source === "demo" ? "demo" : "measured";
   const cell = (value: number | null) => ({ value, provenance });
   return (
-    <section aria-labelledby={`${id}-h`} className="grid gap-4">
+    <section aria-labelledby={`${id}-h`} className="grid grid-cols-1 gap-4">
       <h2 id={`${id}-h`} className="text-xl font-semibold">
         Benchmark details
       </h2>
@@ -68,7 +68,7 @@ export function BenchmarkDetail({ record, exportFile, canDelete, deleteReason, o
         </table>
       </div>
       <ObservationsChart observations={record.observations} />
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table aria-label="Observations" className="w-full text-left text-sm">
           <thead>
             <tr>

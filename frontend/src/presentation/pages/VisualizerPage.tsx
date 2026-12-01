@@ -38,7 +38,7 @@ function TokenizationSection() {
   };
 
   return (
-    <section aria-labelledby={`${id}-h`} className="grid gap-3">
+    <section aria-labelledby={`${id}-h`} className="grid grid-cols-1 gap-3">
       <h2 id={`${id}-h`} className="text-xl font-semibold">
         Tokenization
       </h2>
@@ -77,7 +77,7 @@ function TimelineTable({ run, timeline }: { run: RunDetail; timeline: RunTimelin
   const provenance = run.source === "demo" ? "demo" : "measured";
   const ms = (value: number): Metric => ({ value, provenance });
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table aria-label="Per-token timing" className="w-full text-left text-sm">
         <thead>
           <tr>
@@ -128,7 +128,7 @@ function RunTimelineView({ run }: { run: RunDetail }) {
   const mean: Metric = { value: timeline.meanDecodeIntervalMs, provenance: run.source === "demo" ? "demo" : "measured" };
   const summary = `${timeline.segments.length} tokens: first token after ${timeline.ttftMs?.toFixed(1)} ms.`;
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       <p className="m-0">{summary}</p>
       <p className="m-0">
         Mean decode interval: {mean.value === null ? "n/a" : <MetricValue metric={mean} unit="ms" label="Mean decode interval" />}
@@ -152,7 +152,7 @@ function RunSection() {
 
   return (
     <>
-      <section aria-labelledby={`${id}-h`} className="grid gap-3">
+      <section aria-labelledby={`${id}-h`} className="grid grid-cols-1 gap-3">
         <h2 id={`${id}-h`} className="text-xl font-semibold">
           Run timeline
         </h2>
@@ -183,7 +183,7 @@ function RunSection() {
           TTFT covers tokenization, prefill and first-token selection; Transformers exposes no separate prefill timer. The request-start boundary includes tokenization and excludes queue wait.
         </p>
       </section>
-      <section aria-labelledby={`${id}-kv`} className="grid gap-2">
+      <section aria-labelledby={`${id}-kv`} className="grid grid-cols-1 gap-2">
         <h2 id={`${id}-kv`} className="text-xl font-semibold">
           KV cache
         </h2>
@@ -201,11 +201,11 @@ function RunSection() {
 
 export function VisualizerPage() {
   return (
-    <div className="grid gap-8">
+    <div className="grid grid-cols-1 gap-8">
       <h1 className="text-2xl font-bold">Inference visualizer</h1>
       <TokenizationSection />
       <RunSection />
-      <section aria-labelledby="phase-h" className="grid gap-2">
+      <section aria-labelledby="phase-h" className="grid grid-cols-1 gap-2">
         <h2 id="phase-h" className="text-xl font-semibold">
           Prefill and decode
         </h2>

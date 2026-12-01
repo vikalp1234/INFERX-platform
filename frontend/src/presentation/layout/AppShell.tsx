@@ -32,7 +32,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="flex flex-wrap items-center gap-4 border-b px-4 py-3" style={{ borderColor: "var(--border)" }}>
         <span className="text-lg font-bold">INFERX</span>
         <nav aria-label="Main">
-          <ul className="m-0 flex list-none gap-2 p-0">
+          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
             <li>
               <NavLink to="/" end className={linkClass}>
                 Overview
