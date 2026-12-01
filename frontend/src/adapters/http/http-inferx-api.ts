@@ -1,8 +1,31 @@
 import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
-import type { RunPage, RunQuery } from "../../domain/run";
-import { toModelStatus, toRunPage } from "./mappers";
+import type { BenchmarkComparison, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { GenerateRequest, StreamEvent } from "../../domain/generation";
+import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
+import type { TokenizeResult } from "../../domain/tokenize";
+import { type SseMessage, parseSse } from "./sse";
+import { toBenchmark, toGenerationMetrics, toBenchmarkPage, toComparison, toModelStatus, toRunDetail, toRunPage, toTokenizeResult } from "./mappers";
+
+export function generateBody(req: GenerateRequest): Record<string, unknown> {
+  return {
+    prompt: req.prompt,
+    max_new_tokens: req.maxNewTokens,
+    temperature: req.temperature,
+    top_k: req.topK,
+    top_p: req.topP,
+    repetition_penalty: req.repetitionPenalty,
+    seed: req.seed,
+  };
+}
+
+const jsonInit = (body: unknown, signal?: AbortSignal): RequestInit => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+  ...(signal ? { signal } : {}),
+});
 
 async function errorFromResponse(res: Response): Promise<ApiError> {
   try {
@@ -18,6 +41,39 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
   return new ApiError("unexpected_response", `unexpected response (HTTP ${res.status})`, res.status);
 }
 
+function toStreamEvent(message: SseMessage): StreamEvent | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(message.data);
+  } catch {
+    return null;
+  }
+  const d = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  if (message.event === "token" && typeof d["index"] === "number" && typeof d["text"] === "string") {
+    return { type: "token", index: d["index"], text: d["text"] };
+  }
+  if (message.event === "done") {
+    return {
+      type: "done",
+      requestId: typeof d["request_id"] === "string" ? d["request_id"] : "",
+      finishReason: typeof d["finish_reason"] === "string" ? d["finish_reason"] : null,
+      promptTokens: typeof d["prompt_tokens"] === "number" ? d["prompt_tokens"] : 0,
+      outputTokens: typeof d["output_tokens"] === "number" ? d["output_tokens"] : 0,
+      metrics: toGenerationMetrics(d["metrics"]),
+    };
+  }
+  if (message.event === "error") {
+    const e = (typeof d["error"] === "object" && d["error"] !== null ? d["error"] : {}) as Record<string, unknown>;
+    return {
+      type: "error",
+      code: typeof e["code"] === "string" ? e["code"] : "unknown_error",
+      message: typeof e["message"] === "string" ? e["message"] : "the generation failed",
+      requestId: typeof e["request_id"] === "string" ? e["request_id"] : null,
+    };
+  }
+  return null;
+}
+
 export class HttpInferxApi implements InferxApi {
   readonly mode = "live" as const;
 
@@ -26,14 +82,20 @@ export class HttpInferxApi implements InferxApi {
     private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
   ) {}
 
-  private async request(path: string, init?: RequestInit): Promise<unknown> {
+  private async fetchOk(path: string, init?: RequestInit): Promise<Response> {
     let res: Response;
     try {
       res = await this.fetchFn(`${this.baseUrl}${path}`, init);
-    } catch {
+    } catch (err) {
+      if (init?.signal?.aborted) throw err;
       throw new ApiError("network_error", "could not reach the backend", 0);
     }
     if (!res.ok) throw await errorFromResponse(res);
+    return res;
+  }
+
+  private async request(path: string, init?: RequestInit): Promise<unknown> {
+    const res = await this.fetchOk(path, init);
     try {
       return await res.json();
     } catch {
@@ -57,5 +119,81 @@ export class HttpInferxApi implements InferxApi {
     const params = new URLSearchParams({ limit: String(query.limit), offset: String(query.offset) });
     if (query.status) params.set("status", query.status);
     return toRunPage(await this.request(`/v1/runs?${params.toString()}`));
+  }
+
+  async getRun(requestId: string): Promise<RunDetail> {
+    return toRunDetail(await this.request(`/v1/runs/${encodeURIComponent(requestId)}`));
+  }
+
+  async tokenize(prompt: string, signal?: AbortSignal): Promise<TokenizeResult> {
+    return toTokenizeResult(await this.request("/v1/tokenize", jsonInit({ prompt }, signal)));
+  }
+
+  async runBenchmark(req: BenchmarkRequest, signal?: AbortSignal): Promise<BenchmarkRecord> {
+    const body = { ...generateBody(req), warmup_runs: req.warmupRuns, measured_runs: req.measuredRuns, label: req.label };
+    return toBenchmark(await this.request("/v1/benchmarks", jsonInit(body, signal)));
+  }
+
+  async listBenchmarks(p: { limit: number; offset: number }): Promise<BenchmarkPage> {
+    const params = new URLSearchParams({ limit: String(p.limit), offset: String(p.offset) });
+    return toBenchmarkPage(await this.request(`/v1/benchmarks?${params.toString()}`));
+  }
+
+  async getBenchmark(id: string): Promise<BenchmarkRecord> {
+    return toBenchmark(await this.request(`/v1/benchmarks/${encodeURIComponent(id)}`));
+  }
+
+  async compareBenchmarks(a: string, b: string): Promise<BenchmarkComparison> {
+    const params = new URLSearchParams({ a, b });
+    return toComparison(await this.request(`/v1/benchmarks/compare?${params.toString()}`));
+  }
+
+  async deleteBenchmark(id: string): Promise<void> {
+    await this.fetchOk(`/v1/benchmarks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  async *streamGenerate(req: GenerateRequest, signal: AbortSignal): AsyncGenerator<StreamEvent> {
+    const init: RequestInit = {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(generateBody(req)),
+      signal,
+    };
+    let res: Response;
+    try {
+      res = await this.fetchOk("/v1/generate/stream", init);
+    } catch (err) {
+      if (signal.aborted) return;
+      throw err;
+    }
+    if (!res.body) {
+      yield { type: "error", code: "stream_ended_unexpectedly", message: "the stream ended unexpectedly", requestId: null };
+      return;
+    }
+    try {
+      for await (const message of parseSse(res.body)) {
+        if (signal.aborted) return;
+        const event = toStreamEvent(message);
+        if (!event) continue;
+        yield event;
+        if (event.type !== "token") return;
+      }
+    } catch {
+      if (signal.aborted) return;
+      yield { type: "error", code: "network_error", message: "the connection was lost during streaming", requestId: null };
+      return;
+    }
+    if (signal.aborted) return;
+    yield { type: "error", code: "stream_ended_unexpectedly", message: "the stream ended unexpectedly", requestId: null };
+  }
+
+  async exportBenchmark(id: string, format: "csv" | "json"): Promise<ExportedFile> {
+    const res = await this.fetchOk(`/v1/benchmarks/${encodeURIComponent(id)}/export?format=${format}`);
+    if (format === "json") {
+      return { filename: `benchmark-${id}.json`, mime: "application/json", content: JSON.stringify(await res.json(), null, 2) };
+    }
+    const disposition = res.headers.get("Content-Disposition") ?? "";
+    const named = /filename="([^"\\/]+)"/.exec(disposition)?.[1];
+    return { filename: named ?? `benchmark-${id}.csv`, mime: "text/csv", content: await res.text() };
   }
 }

@@ -38,6 +38,12 @@ class ModelExecutionContract:
         assert port.is_loaded() is True
         assert port.tokenize("hello world").count > 0
 
+    def test_pieces_align_with_ids(self, port):
+        port.load(VALID_SPEC)
+        result = port.tokenize("hello world")
+        assert len(result.pieces) == len(result.token_ids) > 0
+        assert all(isinstance(p, str) for p in result.pieces)
+
     def test_unicode_prompt_tokenizes(self, port):
         port.load(VALID_SPEC)
         assert port.tokenize("héllo 🌍 мир").count > 0

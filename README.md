@@ -4,7 +4,7 @@
 
 INFERX is an open-source engineering platform to understand, inspect, measure, compare and optimize LLM inference and model serving. It is not just a chatbot.
 
-> **Status: pre-release (v0.3.0 candidate).** Only the items marked IMPLEMENTED below exist; everything else is a roadmap target.
+> **Status: v1.0.0 release candidate (not yet tagged).** A learning and measurement platform for local or trusted use: **no authentication, not production-ready** (that is v4.0.0). Only the items marked IMPLEMENTED below exist; everything else is a roadmap target.
 
 ## Roadmap status
 
@@ -16,7 +16,8 @@ INFERX is an open-source engineering platform to understand, inspect, measure, c
 | Basic benchmarks API: warm-up + N runs, history, comparison, CSV/JSON export (v1.0.0 line, untagged; no UI yet) | v1.0 (plan B) | IMPLEMENTED (see [evidence](docs/v1.0.0-b-verification.md)) |
 | Frontend foundation, dashboard and model registry (v1.0.0 line, untagged) | v1.0 (plan C) | IMPLEMENTED (see [evidence](docs/v1.0.0-c-verification.md)) |
 | HTTP API and SSE streaming (no auth; local use) | v0.3 | IMPLEMENTED (see [evidence](docs/v0.3.0-verification.md)) |
-| Core learning platform | v1.0 | PLANNED |
+| Streaming playground, inference visualizer, benchmark lab UI, demo data, end-to-end test (v1.0.0 line, untagged) | v1.0 (plan D) | IMPLEMENTED (see [evidence](docs/v1.0.0-verification.md)) |
+| Core learning platform (all of the above; CI on the release PR pending) | v1.0 | IN_PROGRESS |
 | Repeatable benchmarks | v2.0 | PLANNED |
 | Multi-engine adapters | v3.0 | PLANNED |
 | RBAC and tenant isolation | v3.3 / v4.0 | PLANNED |
@@ -54,16 +55,26 @@ curl -N -X POST http://127.0.0.1:8000/v1/generate/stream \
   -d '{"prompt": "The capital of France is", "max_new_tokens": 16}'
 ```
 
-Routes: `GET /health`, `GET /v1/model`, `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`. See the [API reference](docs/api.md).
+Routes: `GET /health`, `GET /v1/model`, `POST /v1/model/load|unload` (off by default), `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`, `GET|DELETE /v1/runs`, and `/v1/benchmarks`. See the [API reference](docs/api.md).
 
-## Frontend (v1.0.0 line)
+## Frontend and the full app (v1.0.0 line)
+
+Two terminals. The backend needs the `ml` extra for a real model; `INFERX_MODEL_CONTROL_ENABLED=true` lets the UI load and unload it (or use `INFERX_AUTOLOAD_MODEL=true` to load at startup).
+
+```bash
+cd backend && uv sync --extra ml
+INFERX_MODEL_CONTROL_ENABLED=true uv run uvicorn app.main:app
+```
 
 ```bash
 cd frontend && npm ci && npm run dev        # http://localhost:5173, proxies /v1 to the backend on :8000
 VITE_DEMO_MODE=true npm run dev             # labelled demo data, no backend needed
+npm run e2e                                  # end-to-end test against a fake-model backend (needs uv; see docs/frontend.md)
 ```
 
-See [frontend docs](docs/frontend.md) · [architecture](docs/architecture/v1.0.0-frontend-foundation.md) · [Plan C verification](docs/v1.0.0-c-verification.md).
+Pages: Overview, Playground (streaming), Visualizer, Benchmarks, Model registry. See the [user guide](docs/user-guide.md).
+
+See [user guide](docs/user-guide.md) · [frontend docs](docs/frontend.md) · [architecture](docs/architecture/v1.0.0-frontend-foundation.md), [playground/visualizer architecture](docs/architecture/v1.0.0-playground-visualizer.md) · [v1.0.0 verification](docs/v1.0.0-verification.md) · [Plan C verification](docs/v1.0.0-c-verification.md).
 
 ## Documentation
 

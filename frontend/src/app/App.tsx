@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiProvider } from "../application/api-context";
 import type { InferxApi } from "../application/ports/inferx-api";
+import { LastRunProvider } from "../application/last-run-context";
 import { createQueryClient } from "../application/queries";
 import { AppShell } from "../presentation/layout/AppShell";
 import { AppRoutes } from "./routes";
@@ -12,9 +13,11 @@ export function App({ api, queryClient }: { api: InferxApi; queryClient?: QueryC
   return (
     <ApiProvider api={api}>
       <QueryClientProvider client={client}>
-        <AppShell>
-          <AppRoutes />
-        </AppShell>
+        <LastRunProvider>
+          <AppShell>
+            <AppRoutes />
+          </AppShell>
+        </LastRunProvider>
       </QueryClientProvider>
     </ApiProvider>
   );

@@ -75,7 +75,8 @@ class FakeModelExecution:
         self.calls.append("tokenize")
         if not self._loaded:
             raise ModelNotLoadedError("model is not loaded")
-        return TokenizationResult(tuple(range(len(text.split()))) or (0,))
+        words = tuple(text.split()) or ("",)
+        return TokenizationResult(tuple(range(len(words))), words)
 
     def _pieces(self, config: GenerationConfig) -> list[str]:
         base = ["fake", " output", " text"] + [f" w{i}" for i in range(3, self.n_pieces)]

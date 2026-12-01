@@ -1,7 +1,18 @@
 import { ApiError } from "../../domain/api-error";
 import { type ModelStatus, toModelState } from "../../domain/model";
 import type { Metric } from "../../domain/provenance";
-import type { RunKind, RunPage, RunStatus, RunSummary } from "../../domain/run";
+import {
+  BENCHMARK_METRICS,
+  type BenchmarkComparison,
+  type BenchmarkMetricKey,
+  type BenchmarkObservation,
+  type BenchmarkPage,
+  type BenchmarkRecord,
+  type MetricSummary,
+} from "../../domain/benchmark";
+import type { GenerationMetrics } from "../../domain/generation";
+import type { RunDetail, RunKind, RunPage, RunStatus, RunSummary } from "../../domain/run";
+import type { TokenizeResult } from "../../domain/tokenize";
 import type { Json } from "./dto";
 
 const bad = (what: string) => new ApiError("unexpected_response", `unexpected ${what} from the API`, 200);
@@ -35,7 +46,7 @@ export function toModelStatus(data: unknown): ModelStatus {
 const KINDS: readonly RunKind[] = ["generate", "stream"];
 const STATUSES: readonly RunStatus[] = ["completed", "failed", "cancelled"];
 
-function toRun(data: unknown): RunSummary {
+export function toRun(data: unknown): RunSummary {
   const d = asRecord(data, "run");
   const createdAt = new Date(str(d["created_at"], "run"));
   const env = typeof d["environment"] === "object" && d["environment"] !== null ? (d["environment"] as Json) : {};
@@ -60,4 +71,117 @@ export function toRunPage(data: unknown): RunPage {
   const d = asRecord(data, "run list");
   if (!Array.isArray(d["items"]) || typeof d["total"] !== "number") throw bad("run list");
   return { items: d["items"].map(toRun), total: d["total"] };
+}
+
+const numArray = (v: unknown): number[] => (Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : []);
+const rec = (v: unknown): Json => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Json) : {});
+
+export function toRunDetail(data: unknown): RunDetail {
+  const d = asRecord(data, "run");
+  return { ...toRun(d), tokenOffsetsNs: numArray(d["token_offsets_ns"]), config: { ...rec(d["config"]) } };
+}
+
+export function toTokenizeResult(data: unknown): TokenizeResult {
+  const d = asRecord(data, "tokenize result");
+  if (typeof d["token_count"] !== "number" || !Array.isArray(d["tokens"])) throw bad("tokenize result");
+  const tokens = d["tokens"].map((t) => {
+    const r = asRecord(t, "token");
+    if (typeof r["id"] !== "number") throw bad("token");
+    return { id: r["id"], text: str(r["text"], "token") };
+  });
+  return { tokenCount: d["token_count"], tokens };
+}
+
+function labelled(v: unknown): Metric {
+  const d = rec(v);
+  const provenance = d["provenance"] === "derived_from_model_config" ? "derived" : "measured";
+  return { value: numOrNull(d["value"]), provenance };
+}
+
+export function toGenerationMetrics(v: unknown): GenerationMetrics {
+  const d = rec(v);
+  return {
+    ttft: labelled(d["ttft_ms"]),
+    tpot: labelled(d["tpot_ms"]),
+    decodeTps: labelled(d["decode_tps"]),
+    total: labelled(d["total_ms"]),
+    kvCacheBytes: d["kv_cache_bytes_estimate"] === undefined ? null : labelled(d["kv_cache_bytes_estimate"]),
+  };
+}
+
+function toObservation(data: unknown): BenchmarkObservation {
+  const d = asRecord(data, "observation");
+  return {
+    index: typeof d["index"] === "number" ? d["index"] : 0,
+    outputTokens: typeof d["output_tokens"] === "number" ? d["output_tokens"] : 0,
+    ttftMs: numOrNull(d["ttft_ms"]),
+    tpotMs: numOrNull(d["tpot_ms"]),
+    decodeTps: numOrNull(d["decode_tps"]),
+    totalMs: typeof d["total_ms"] === "number" ? d["total_ms"] : 0,
+    tokenOffsetsNs: numArray(d["token_offsets_ns"]),
+  };
+}
+
+function toSummary(v: unknown): MetricSummary {
+  const d = rec(v);
+  return {
+    n: typeof d["n"] === "number" ? d["n"] : 0,
+    min: numOrNull(d["min"]),
+    mean: numOrNull(d["mean"]),
+    median: numOrNull(d["median"]),
+    max: numOrNull(d["max"]),
+  };
+}
+
+export function toBenchmark(data: unknown): BenchmarkRecord {
+  const d = asRecord(data, "benchmark");
+  const summaries = rec(d["summaries"]);
+  const bySummary = Object.fromEntries(BENCHMARK_METRICS.map((k) => [k, toSummary(summaries[k])])) as Record<BenchmarkMetricKey, MetricSummary>;
+  const status = d["status"] === "completed" || d["status"] === "failed" ? d["status"] : "unknown";
+  return {
+    benchmarkId: str(d["benchmark_id"], "benchmark"),
+    createdAt: new Date(str(d["created_at"], "benchmark")),
+    label: strOrNull(d["label"]),
+    status,
+    errorCode: strOrNull(d["error_code"]),
+    modelId: str(d["model_id"], "benchmark"),
+    revision: str(d["revision"], "benchmark"),
+    promptTokens: typeof d["prompt_tokens"] === "number" ? d["prompt_tokens"] : 0,
+    config: { ...rec(d["config"]) },
+    warmupRuns: typeof d["warmup_runs"] === "number" ? d["warmup_runs"] : 0,
+    measuredRuns: typeof d["measured_runs"] === "number" ? d["measured_runs"] : 0,
+    observations: Array.isArray(d["observations"]) ? d["observations"].map(toObservation) : [],
+    summaries: bySummary,
+    environment: Object.fromEntries(Object.entries(rec(d["environment"])).map(([k, v]) => [k, String(v)])),
+    limitations: Array.isArray(d["limitations"]) ? d["limitations"].filter((x): x is string => typeof x === "string") : [],
+    source: "live",
+  };
+}
+
+export function toBenchmarkPage(data: unknown): BenchmarkPage {
+  const d = asRecord(data, "benchmark list");
+  if (!Array.isArray(d["items"]) || typeof d["total"] !== "number") throw bad("benchmark list");
+  return { items: d["items"].map(toBenchmark), total: d["total"] };
+}
+
+export function toComparison(data: unknown): BenchmarkComparison {
+  const d = asRecord(data, "comparison");
+  if (!Array.isArray(d["metrics"])) throw bad("comparison");
+  return {
+    a: str(d["a"], "comparison"),
+    b: str(d["b"], "comparison"),
+    metrics: d["metrics"].map((m) => {
+      const r = asRecord(m, "comparison metric");
+      return {
+        metric: str(r["metric"], "comparison metric") as BenchmarkMetricKey,
+        nA: typeof r["n_a"] === "number" ? r["n_a"] : 0,
+        nB: typeof r["n_b"] === "number" ? r["n_b"] : 0,
+        meanA: numOrNull(r["mean_a"]),
+        meanB: numOrNull(r["mean_b"]),
+        delta: numOrNull(r["delta"]),
+        deltaPercent: numOrNull(r["delta_percent"]),
+      };
+    }),
+    warnings: Array.isArray(d["warnings"]) ? d["warnings"].filter((x): x is string => typeof x === "string") : [],
+  };
 }

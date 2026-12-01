@@ -1,0 +1,159 @@
+import { HttpResponse, http } from "msw";
+import { describe, expect, it } from "vitest";
+import { ApiError } from "../../domain/api-error";
+import { BASE, benchmarkBody, comparisonBody, errorBody, modelBody, runBody, tokenizeBody } from "../../test/msw-handlers";
+import { server } from "../../test/server";
+import { HttpInferxApi } from "./http-inferx-api";
+
+const api = new HttpInferxApi(BASE);
+const evil = "<img src=x onerror=alert(1)>";
+const request = {
+  prompt: "hi",
+  maxNewTokens: 8,
+  temperature: 0,
+  topK: null,
+  topP: null,
+  repetitionPenalty: 1,
+  seed: null,
+  warmupRuns: 1,
+  measuredRuns: 2,
+  label: "baseline",
+};
+
+describe("tokenize", () => {
+  it("maps tokens and posts the prompt", async () => {
+    let body: unknown;
+    server.use(
+      http.post(`${BASE}/v1/tokenize`, async ({ request: r }) => {
+        body = await r.json();
+        return HttpResponse.json(tokenizeBody);
+      }),
+    );
+    const result = await api.tokenize("Hello world\n");
+    expect(body).toEqual({ prompt: "Hello world\n" });
+    expect(result.tokenCount).toBe(3);
+    expect(result.tokens[2]).toEqual({ id: 12, text: "\n" });
+  });
+  it("passes hostile token text through verbatim and rejects a malformed body", async () => {
+    server.use(http.post(`${BASE}/v1/tokenize`, () => HttpResponse.json({ ...tokenizeBody, tokens: [{ id: 1, text: evil }] })));
+    expect((await api.tokenize("x")).tokens[0]?.text).toBe(evil);
+    server.use(http.post(`${BASE}/v1/tokenize`, () => HttpResponse.json({ nope: true })));
+    await expect(api.tokenize("x")).rejects.toMatchObject({ code: "unexpected_response" });
+  });
+  it("surfaces 409 model_not_loaded", async () => {
+    server.use(http.post(`${BASE}/v1/tokenize`, () => HttpResponse.json(errorBody("model_not_loaded", "model is not loaded"), { status: 409 })));
+    await expect(api.tokenize("x")).rejects.toMatchObject({ code: "model_not_loaded", status: 409, requestId: "rid-1" });
+  });
+});
+
+describe("getRun", () => {
+  it("maps offsets and config", async () => {
+    server.use(http.get(`${BASE}/v1/runs/req-1`, () => HttpResponse.json(runBody)));
+    const run = await api.getRun("req-1");
+    expect(run.tokenOffsetsNs).toEqual([100, 200, 300]);
+    expect(run.config).toEqual({ max_new_tokens: 3 });
+    expect(run.ttft).toEqual({ value: 71.3, provenance: "measured" });
+  });
+  it("404 becomes ApiError", async () => {
+    server.use(http.get(`${BASE}/v1/runs/zzz`, () => HttpResponse.json(errorBody("run_not_found", "run not found"), { status: 404 })));
+    await expect(api.getRun("zzz")).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe("benchmarks", () => {
+  it("maps a record with nullable observation metrics and live source", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/bench-1`, () => HttpResponse.json(benchmarkBody)));
+    const r = await api.getBenchmark("bench-1");
+    expect(r.source).toBe("live");
+    expect(r.createdAt.toISOString()).toBe("2026-11-29T10:00:00.500Z");
+    expect(r.observations[1]).toMatchObject({ tpotMs: null, decodeTps: null, outputTokens: 1 });
+    expect(r.summaries.tpot_ms.n).toBe(1);
+    expect(r.limitations).toHaveLength(1);
+  });
+  it("maps a failed record with partial observations and unknown status", async () => {
+    server.use(
+      http.get(`${BASE}/v1/benchmarks`, () =>
+        HttpResponse.json({
+          items: [{ ...benchmarkBody, status: "failed", error_code: "inference_failed", observations: [benchmarkBody.observations[0]] }, { ...benchmarkBody, benchmark_id: "b2", status: "weird" }],
+          total: 2,
+          limit: 20,
+          offset: 0,
+        }),
+      ),
+    );
+    const page = await api.listBenchmarks({ limit: 20, offset: 0 });
+    expect(page.total).toBe(2);
+    expect(page.items[0]).toMatchObject({ status: "failed", errorCode: "inference_failed" });
+    expect(page.items[0]?.observations).toHaveLength(1);
+    expect(page.items[1]?.status).toBe("unknown");
+  });
+  it("passes hostile labels through verbatim", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/bench-1`, () => HttpResponse.json({ ...benchmarkBody, label: evil })));
+    expect((await api.getBenchmark("bench-1")).label).toBe(evil);
+  });
+  it("posts the snake_case body", async () => {
+    let body: unknown;
+    server.use(
+      http.post(`${BASE}/v1/benchmarks`, async ({ request: r }) => {
+        body = await r.json();
+        return HttpResponse.json(benchmarkBody, { status: 200 });
+      }),
+    );
+    await api.runBenchmark(request);
+    expect(body).toEqual({
+      prompt: "hi",
+      max_new_tokens: 8,
+      temperature: 0,
+      top_k: null,
+      top_p: null,
+      repetition_penalty: 1,
+      seed: null,
+      warmup_runs: 1,
+      measured_runs: 2,
+      label: "baseline",
+    });
+  });
+  it.each([
+    [409, "model_not_loaded"],
+    [422, "invalid_request"],
+    [429, "overloaded"],
+  ])("surfaces %i %s with its request id", async (status, code) => {
+    server.use(http.post(`${BASE}/v1/benchmarks`, () => HttpResponse.json(errorBody(code, "nope", "rid-9"), { status })));
+    await expect(api.runBenchmark(request)).rejects.toMatchObject({ code, status, requestId: "rid-9" });
+  });
+  it("maps a comparison including null delta_percent", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/compare`, ({ request: r }) => {
+      const u = new URL(r.url);
+      expect([u.searchParams.get("a"), u.searchParams.get("b")]).toEqual(["bench-1", "bench-2"]);
+      return HttpResponse.json(comparisonBody);
+    }));
+    const c = await api.compareBenchmarks("bench-1", "bench-2");
+    expect(c.metrics[0]).toEqual({ metric: "ttft_ms", nA: 2, nB: 2, meanA: 70, meanB: 75, delta: 5, deltaPercent: 7.1428 });
+    expect(c.metrics[1]).toMatchObject({ meanA: null, delta: null, deltaPercent: null });
+    expect(c.warnings).toEqual(["generation config differs"]);
+  });
+  it("delete resolves on 204 and rejects on 404", async () => {
+    server.use(http.delete(`${BASE}/v1/benchmarks/bench-1`, () => new HttpResponse(null, { status: 204 })));
+    await expect(api.deleteBenchmark("bench-1")).resolves.toBeUndefined();
+    server.use(http.delete(`${BASE}/v1/benchmarks/nope`, () => HttpResponse.json(errorBody("benchmark_not_found", "benchmark not found"), { status: 404 })));
+    await expect(api.deleteBenchmark("nope")).rejects.toMatchObject({ code: "benchmark_not_found" });
+  });
+  it("exports CSV text with the header filename, and falls back to a generated name", async () => {
+    server.use(
+      http.get(`${BASE}/v1/benchmarks/bench-1/export`, () =>
+        new HttpResponse("benchmark_id,index\nbench-1,0\n", { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="benchmark-bench-1.csv"' } }),
+      ),
+    );
+    expect(await api.exportBenchmark("bench-1", "csv")).toEqual({ filename: "benchmark-bench-1.csv", mime: "text/csv", content: "benchmark_id,index\nbench-1,0\n" });
+    server.use(http.get(`${BASE}/v1/benchmarks/b9/export`, () => new HttpResponse("x", { headers: { "Content-Type": "text/csv" } })));
+    expect((await api.exportBenchmark("b9", "csv")).filename).toBe("benchmark-b9.csv");
+  });
+  it("exports pretty JSON", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/bench-1/export`, () => HttpResponse.json({ limitations: ["x"] })));
+    const f = await api.exportBenchmark("bench-1", "json");
+    expect(f).toMatchObject({ filename: "benchmark-bench-1.json", mime: "application/json" });
+    expect(f.content).toBe(JSON.stringify({ limitations: ["x"] }, null, 2));
+  });
+});
+
+void modelBody;

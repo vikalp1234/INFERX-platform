@@ -34,6 +34,10 @@ flowchart TB
 - `domain` imports nothing outside `domain`; `application` imports `domain` and `@tanstack/react-query`; `adapters` import `domain` and application ports; `presentation` never imports `adapters`; only `src/app/composition.ts` and `src/main.tsx` choose adapters.
 - `dangerouslySetInnerHTML` is banned by lint: every API string is rendered as text.
 
+## End-to-end test (Node, no browser)
+
+`npm run e2e` (CI job `e2e`) starts the real FastAPI app as a uvicorn process with the **fake model** (`backend/tests/e2e_fake_server.py`, a temporary SQLite file, a dynamic port) and drives the real `HttpInferxApi` against it: load, tokenize, SSE streaming, run detail, benchmarks, exports, delete, 409/429 errors, abort freeing the model, and `model_busy` on unload. It needs `uv` and the backend dependencies (`uv sync` in `backend/`). The timings are synthetic: this test proves the client, the SSE bytes, the mapping and the error paths, not model speed. It does not test browser rendering (that is covered by the component tests and the manual real-model run in `docs/v1.0.0-verification.md`). Browser automation (Playwright) is deliberately not used in v1.0.0.
+
 ## Dependencies and licenses
 
 Production dependencies (versions from `package-lock.json`, licenses read from each package's `package.json`):
@@ -54,8 +58,8 @@ Tooling notes (decisions): TypeScript is pinned to `~6.0.3` because `typescript-
 ```text
 frontend/src/
   domain/          pure types and formatting (Metric, Provenance, ModelStatus, RunSummary, ApiError, APPROVED_MODEL)
-  application/     InferxApi port, ApiProvider/useApi, query hooks (useModelStatus polls every 2 s while visible, useRuns), mutations
-  adapters/http/   HttpInferxApi: snake_case DTOs -> domain types, error envelope parsing
+  application/     InferxApi port, ApiProvider/useApi, query hooks (useModelStatus polls every 2 s while visible, useRuns, useRun), benchmark-queries, useGeneration (streaming lifecycle), LastRunProvider (in memory)
+  adapters/http/   HttpInferxApi: snake_case DTOs -> domain types, error envelope parsing, sse.ts (chunk-safe SSE parser)
   adapters/demo/   DemoInferxApi + synthetic fixtures (provenance "demo")
   infrastructure/  loadConfig (the two allowed VITE_ variables)
   presentation/    layout (shell, banners), components (MetricValue, badges, dialog, controls), charts, pages
@@ -77,4 +81,4 @@ Page: add a component under `presentation/pages`, a route in `app/routes.tsx` an
 
 ## Accessibility notes
 
-Skip link and landmarks; `aria-current="page"` on the active nav link; labelled controls; a focus-trapped confirm dialog (Escape cancels, focus returns to the opener); `vitest-axe` checks on the dashboard, definitions and registry. Not verified with a screen reader.
+Pages are lazy-loaded (React.lazy) behind an `aria-busy` fallback and focus moves to `main` after navigation. Streaming output is `aria-live="off"` while tokens arrive and a separate `role="status"` message announces the end once. Charts are `aria-hidden` with table alternatives. Single-column grids use `grid-cols-1` and scroll containers are `relative` so wide tables never widen the page at 375 px. Skip link and landmarks; `aria-current="page"` on the active nav link; labelled controls; a focus-trapped confirm dialog (Escape cancels, focus returns to the opener); `vitest-axe` checks on every page (loaded, error and demo states). Not verified with a screen reader.

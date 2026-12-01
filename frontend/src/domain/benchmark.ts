@@ -1,0 +1,95 @@
+import { type GenerateRequest, validateGenerateRequest } from "./generation";
+
+export interface BenchmarkRequest extends GenerateRequest {
+  warmupRuns: number;
+  measuredRuns: number;
+  label: string | null;
+}
+
+export interface BenchmarkObservation {
+  index: number;
+  outputTokens: number;
+  ttftMs: number | null;
+  tpotMs: number | null;
+  decodeTps: number | null;
+  totalMs: number;
+  tokenOffsetsNs: number[];
+}
+
+export interface MetricSummary {
+  n: number;
+  min: number | null;
+  mean: number | null;
+  median: number | null;
+  max: number | null;
+}
+
+export type BenchmarkMetricKey = "ttft_ms" | "tpot_ms" | "decode_tps" | "total_ms";
+
+export interface BenchmarkRecord {
+  benchmarkId: string;
+  createdAt: Date;
+  label: string | null;
+  status: "completed" | "failed" | "unknown";
+  errorCode: string | null;
+  modelId: string;
+  revision: string;
+  promptTokens: number;
+  config: Record<string, unknown>;
+  warmupRuns: number;
+  measuredRuns: number;
+  observations: BenchmarkObservation[];
+  summaries: Record<BenchmarkMetricKey, MetricSummary>;
+  environment: Record<string, string>;
+  limitations: string[];
+  source: "live" | "demo";
+}
+
+export interface MetricComparison {
+  metric: BenchmarkMetricKey;
+  nA: number;
+  nB: number;
+  meanA: number | null;
+  meanB: number | null;
+  delta: number | null;
+  deltaPercent: number | null;
+}
+
+export interface BenchmarkComparison {
+  a: string;
+  b: string;
+  metrics: MetricComparison[];
+  warnings: string[];
+}
+
+export interface BenchmarkPage {
+  items: BenchmarkRecord[];
+  total: number;
+}
+
+export interface ExportedFile {
+  filename: string;
+  mime: string;
+  content: string;
+}
+
+export const BENCHMARK_METRICS: readonly BenchmarkMetricKey[] = ["ttft_ms", "tpot_ms", "decode_tps", "total_ms"];
+
+export const MAX_WARMUP_RUNS = 5;
+export const MAX_MEASURED_RUNS = 20;
+/** Same pattern the server enforces for labels. */
+export const LABEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
+
+export function validateBenchmarkRequest(r: BenchmarkRequest): string[] {
+  const problems = validateGenerateRequest(r);
+  if (!Number.isInteger(r.warmupRuns) || r.warmupRuns < 0 || r.warmupRuns > MAX_WARMUP_RUNS) {
+    problems.push(`Number of warm-up runs must be an integer from 0 to ${MAX_WARMUP_RUNS}.`);
+  }
+  if (!Number.isInteger(r.measuredRuns) || r.measuredRuns < 1 || r.measuredRuns > MAX_MEASURED_RUNS) {
+    problems.push(`Number of measured runs must be an integer from 1 to ${MAX_MEASURED_RUNS}.`);
+  }
+  if (r.label !== null && !LABEL_PATTERN.test(r.label)) {
+    problems.push("Label must start with a letter or digit and use only letters, digits, spaces, dots, dashes or underscores (max 64 characters).");
+  }
+  return problems;
+}

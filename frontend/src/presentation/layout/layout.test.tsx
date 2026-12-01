@@ -43,14 +43,32 @@ describe("demo and live banners", () => {
 });
 
 describe("navigation and landmarks", () => {
-  it("has exactly the two real pages and marks the current one", async () => {
+  it("has exactly the real pages so far and marks the current one", async () => {
     renderApp(makeApi(), "/registry");
     const nav = screen.getByRole("navigation", { name: /main/i });
     const links = Array.from(nav.querySelectorAll("a"));
-    expect(links.map((a) => a.textContent)).toEqual(["Overview", "Model registry"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Overview", "Playground", "Visualizer", "Benchmarks", "Model registry"]);
     expect(screen.getByRole("link", { name: "Model registry" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
     await screen.findByRole("main");
+  });
+
+  it("lets the nav wrap on narrow screens (five links overflowed 375 px when it could not)", async () => {
+    renderApp(makeApi());
+    const list = screen.getByRole("navigation", { name: /main/i }).querySelector("ul");
+    expect(list).toHaveClass("flex-wrap");
+    await screen.findByRole("main");
+  });
+
+  it("keeps scroll containers positioned so visually hidden text cannot widen the page (375 px)", async () => {
+    for (const route of ["/", "/benchmarks"]) {
+      const { container, unmount } = renderApp(new DemoInferxApi(), route);
+      await screen.findByRole("table");
+      const wrappers = Array.from(container.querySelectorAll(".overflow-x-auto"));
+      expect(wrappers.length).toBeGreaterThan(0);
+      for (const w of wrappers) expect(w).toHaveClass("relative");
+      unmount();
+    }
   });
 
   it("links are keyboard focusable in order", async () => {
@@ -60,6 +78,12 @@ describe("navigation and landmarks", () => {
     expect(screen.getByRole("link", { name: /skip to main content/i })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Overview" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Playground" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Visualizer" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Benchmarks" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Model registry" })).toHaveFocus();
   });

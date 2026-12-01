@@ -1,5 +1,5 @@
-import { type MouseEvent, type ReactNode, useRef } from "react";
-import { NavLink } from "react-router-dom";
+import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 import { BackendStatus } from "./BackendStatus";
 import { DemoBanner } from "./DemoBanner";
 
@@ -8,6 +8,16 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 
 export function AppShell({ children }: { children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  const first = useRef(true);
+  // Move focus to the page content after a client-side navigation (not on first load).
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    main.current?.focus();
+  }, [pathname]);
   const skip = (event: MouseEvent) => {
     event.preventDefault();
     main.current?.focus();
@@ -22,10 +32,25 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="flex flex-wrap items-center gap-4 border-b px-4 py-3" style={{ borderColor: "var(--border)" }}>
         <span className="text-lg font-bold">INFERX</span>
         <nav aria-label="Main">
-          <ul className="m-0 flex list-none gap-2 p-0">
+          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
             <li>
               <NavLink to="/" end className={linkClass}>
                 Overview
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/playground" className={linkClass}>
+                Playground
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/visualizer" className={linkClass}>
+                Visualizer
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/benchmarks" className={linkClass}>
+                Benchmarks
               </NavLink>
             </li>
             <li>

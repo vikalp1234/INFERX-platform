@@ -29,3 +29,8 @@ export interface RunQuery {
   offset: number;
   status?: Exclude<RunStatus, "unknown">;
 }
+
+export interface RunDetail extends RunSummary {
+  tokenOffsetsNs: number[];
+  config: Record<string, unknown>;
+}

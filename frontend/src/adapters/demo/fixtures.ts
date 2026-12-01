@@ -4,6 +4,7 @@
  * tested without a backend, and it is always displayed with a demo label.
  */
 import type { Metric } from "../../domain/provenance";
+import type { BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary } from "../../domain/benchmark";
 import type { RunSummary } from "../../domain/run";
 
 export const DEMO_DATA_NOTICE = "Synthetic sample data for illustration; not measurements.";
@@ -48,3 +49,75 @@ export const DEMO_RUNS: RunSummary[] = [
   run(10),
   run(11),
 ];
+
+/** Synthetic per-token offsets (ns after request start) consistent with a demo run's metrics. */
+export function demoOffsetsNs(r: RunSummary): number[] {
+  const n = r.outputTokens ?? 0;
+  if (n < 1 || r.ttft.value === null) return [];
+  const first = r.ttft.value * 1e6;
+  const step = (r.tpot.value ?? 0) * 1e6;
+  return Array.from({ length: n }, (_, i) => Math.round(first + i * step));
+}
+
+function summarize(values: (number | null)[]): MetricSummary {
+  const v = values.filter((x): x is number => x !== null).sort((a, b) => a - b);
+  if (v.length === 0) return { n: 0, min: null, mean: null, median: null, max: null };
+  const mid = Math.floor(v.length / 2);
+  const median = v.length % 2 ? v[mid]! : (v[mid - 1]! + v[mid]!) / 2;
+  return { n: v.length, min: v[0]!, mean: v.reduce((a, b) => a + b, 0) / v.length, median, max: v[v.length - 1]! };
+}
+
+function obs(index: number, ttft: number, tpot: number, tokens = 16): BenchmarkObservation {
+  const first = ttft * 1e6;
+  return {
+    index,
+    outputTokens: tokens,
+    ttftMs: ttft,
+    tpotMs: tpot,
+    decodeTps: Math.round((1000 / tpot) * 10) / 10,
+    totalMs: ttft + tpot * (tokens - 1),
+    tokenOffsetsNs: Array.from({ length: tokens }, (_, i) => Math.round(first + i * tpot * 1e6)),
+  };
+}
+
+function bench(id: string, hoursAfter: number, observations: BenchmarkObservation[], over: Partial<BenchmarkRecord> = {}): BenchmarkRecord {
+  const keys: [BenchmarkMetricKey, (o: BenchmarkObservation) => number | null][] = [
+    ["ttft_ms", (o) => o.ttftMs],
+    ["tpot_ms", (o) => o.tpotMs],
+    ["decode_tps", (o) => o.decodeTps],
+    ["total_ms", (o) => o.totalMs],
+  ];
+  return {
+    benchmarkId: id,
+    createdAt: new Date(T0 + hoursAfter * 3_600_000),
+    label: null,
+    status: "completed",
+    errorCode: null,
+    modelId: "demo/sample-model",
+    revision: "demo",
+    promptTokens: 9,
+    config: { max_new_tokens: 16, temperature: 0 },
+    warmupRuns: 1,
+    measuredRuns: observations.length,
+    observations,
+    summaries: Object.fromEntries(keys.map(([k, f]) => [k, summarize(observations.map(f))])) as Record<BenchmarkMetricKey, MetricSummary>,
+    environment: { device: "demo", note: "synthetic" },
+    limitations: ["DEMO DATA: invented for illustration; not measurements.", "Basic benchmark: not a benchmark protocol; no percentiles."],
+    source: "demo",
+    ...over,
+  };
+}
+
+export const DEMO_BENCHMARKS: BenchmarkRecord[] = [
+  bench("demo-bench-1", 20, [obs(0, 61, 24), obs(1, 64, 25), obs(2, 62, 24)], { label: "demo baseline" }),
+  bench("demo-bench-2", 21, [obs(0, 66, 27), obs(1, 69, 28), obs(2, 67, 27)], { label: "demo candidate" }),
+  bench("demo-bench-3", 22, [obs(0, 63, 25)], {
+    label: "demo failed",
+    status: "failed",
+    errorCode: "inference_failed",
+    measuredRuns: 3,
+    config: { max_new_tokens: 32, temperature: 0 },
+  }),
+];
+
+export const DEMO_STREAM_TEXT = "Synthetic sample text for illustration.";

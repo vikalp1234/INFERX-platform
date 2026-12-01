@@ -1,6 +1,6 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import type { ModelStatus } from "../domain/model";
-import type { RunPage, RunQuery } from "../domain/run";
+import type { RunDetail, RunPage, RunQuery } from "../domain/run";
 import { useApi } from "./api-context";
 
 export const MODEL_STATUS_KEY = ["model-status"] as const;
@@ -29,5 +29,15 @@ export function useRuns(query: RunQuery) {
     queryKey: ["runs", api.mode, query.limit, query.offset, query.status ?? null],
     queryFn: () => api.listRuns(query),
     refetchOnWindowFocus: true,
+  });
+}
+
+export function useRun(id: string | null) {
+  const api = useApi();
+  return useQuery<RunDetail>({
+    queryKey: ["run", api.mode, id],
+    queryFn: () => api.getRun(id as string),
+    enabled: id !== null,
+    retry: false,
   });
 }
