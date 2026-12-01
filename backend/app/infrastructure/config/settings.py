@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     max_concurrent_requests: int = Field(default=1, ge=1)
     max_waiting_requests: int = Field(default=4, ge=0)
     queue_wait_timeout_s: float = Field(default=30.0, gt=0)
+    model_load_timeout_s: float = Field(default=600.0, gt=0)
+    model_unload_timeout_s: float = Field(default=60.0, gt=0)
     max_body_bytes: int = Field(default=65536, ge=1024)
 
     def to_model_spec(self) -> ModelSpec:

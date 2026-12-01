@@ -138,3 +138,79 @@ def test_inference_when_not_loaded_raises_not_loaded(setup_error):
     with pytest.raises(ModelNotLoadedError):
         with service.inference():
             pass
+
+
+def wait_until(predicate, timeout=2.0):
+    import time
+
+    deadline = time.monotonic() + timeout
+    while not predicate() and time.monotonic() < deadline:
+        time.sleep(0.005)
+    return predicate()
+
+
+def make_timed(load_timeout=None, unload_timeout=None, **fake_kwargs):
+    fake = FakeModelExecution(**fake_kwargs)
+    return ModelLifecycleService(fake, SPEC, load_timeout, unload_timeout), fake
+
+
+def test_load_timeout_marks_error_and_a_late_completion_unloads_again():
+    from app.domain.exceptions import ModelLoadTimeoutError
+
+    gate = threading.Event()
+    service, fake = make_timed(load_timeout=0.2, load_gate=gate)
+    with pytest.raises(ModelLoadTimeoutError):
+        service.load()
+    assert service.state is ModelState.ERROR
+    gate.set()  # the abandoned load now finishes successfully...
+    assert wait_until(lambda: fake.calls.count("unload") == 1)  # ...and is undone
+    assert not fake.is_loaded()
+    assert service.state is ModelState.ERROR  # a stale completion never flips the state
+    service.load()  # retry works (gate is open now)
+    assert service.state is ModelState.READY
+    assert fake.is_loaded()
+
+
+def test_late_completion_does_not_unload_a_newer_load():
+    from app.domain.exceptions import ModelLoadTimeoutError
+
+    gate = threading.Event()
+    service, fake = make_timed(load_timeout=0.2, load_gate=gate)
+    with pytest.raises(ModelLoadTimeoutError):
+        service.load()
+    fake.load_gate = None  # the retry's load is fast
+    service.load()  # newer attempt while the first is still blocked
+    assert service.state is ModelState.READY
+    gate.set()
+    assert wait_until(lambda: fake.calls.count("load") == 2)
+    import time
+
+    time.sleep(0.1)
+    assert fake.calls.count("unload") == 0
+    assert fake.is_loaded()
+    assert service.state is ModelState.READY
+
+
+def test_fast_load_within_timeout_is_unchanged_and_errors_propagate():
+    service, fake = make_timed(load_timeout=5.0)
+    service.load()
+    assert service.state is ModelState.READY
+    failing, _ = make_timed(load_timeout=5.0, fail_load=True)
+    with pytest.raises(ModelLoadError):
+        failing.load()
+    assert failing.state is ModelState.ERROR
+
+
+def test_unload_timeout_marks_error():
+    from app.domain.exceptions import ModelUnloadTimeoutError
+
+    gate = threading.Event()
+    service, fake = make_timed(unload_timeout=0.2, unload_gate=gate)
+    service.load()
+    with pytest.raises(ModelUnloadTimeoutError):
+        service.unload()
+    assert service.state is ModelState.ERROR
+    gate.set()
+    assert wait_until(lambda: not fake.is_loaded())
+    service.unload()  # from ERROR, now fast
+    assert service.state is ModelState.UNLOADED

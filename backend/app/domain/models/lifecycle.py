@@ -1,6 +1,7 @@
 """Model lifecycle state machine (guide section 6).
 
-``ERROR -> LOADING`` is added to the guide's diagram so a failed load can be retried.
+``ERROR -> LOADING`` is added to the guide's diagram so a failed load can be retried, and
+``UNLOADING -> ERROR`` so an unload that times out is not reported as unloaded.
 """
 
 from collections.abc import Mapping
@@ -25,7 +26,7 @@ ALLOWED_TRANSITIONS: Mapping[ModelState, frozenset[ModelState]] = {
     S.LOADING: frozenset({S.READY, S.ERROR}),
     S.READY: frozenset({S.BUSY, S.UNLOADING}),
     S.BUSY: frozenset({S.READY}),
-    S.UNLOADING: frozenset({S.UNLOADED}),
+    S.UNLOADING: frozenset({S.UNLOADED, S.ERROR}),
     S.ERROR: frozenset({S.UNLOADING, S.UNLOADED, S.LOADING}),
 }
 

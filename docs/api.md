@@ -82,6 +82,7 @@ Always `{"error": {"code", "message", "request_id"}}`; `request_id` equals the `
 | 404 | `run_not_found` | unknown run request ID |
 | 404 | `benchmark_not_found` | unknown benchmark ID (also for either ID of a comparison) |
 | 503 | `persistence_unavailable` | the run store failed; inference itself is unaffected |
+| 504 | `model_load_timeout` / `model_unload_timeout` | load or unload exceeded `INFERX_MODEL_LOAD_TIMEOUT_S` (600) / `INFERX_MODEL_UNLOAD_TIMEOUT_S` (60); the state becomes `error`. The abandoned call cannot be killed; a load that finishes late is unloaded again |
 | 429 | `overloaded` | all slots busy and the waiting room is full (`Retry-After: 1`); inside an already-started stream a wait timeout becomes an `error` event with this code |
 | 500 | `inference_failed` | runtime failure during generation |
 | 500 | `internal_error` | anything unexpected |

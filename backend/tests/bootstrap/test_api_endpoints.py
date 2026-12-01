@@ -248,3 +248,17 @@ def test_interactive_docs_are_disabled_in_production():
     assert dev.get("/docs").status_code == 200
     assert prod.get("/docs").status_code == 404
     assert prod.get("/openapi.json").status_code == 404
+
+
+def test_hung_load_is_504_and_state_error_then_retry_works():
+    gate = threading.Event()
+    fake = FakeModelExecution(load_gate=gate)
+    client, _, _ = make_client(
+        fake, loaded=False, model_control_enabled=True, model_load_timeout_s=0.2
+    )
+    response = post(client, "/v1/model/load")
+    assert_error(response, 504, "model_load_timeout")
+    assert client.get("/v1/model").json()["state"] == "error"
+    gate.set()
+    assert post(client, "/v1/model/load").status_code == 200
+    assert client.get("/v1/model").json()["state"] == "ready"

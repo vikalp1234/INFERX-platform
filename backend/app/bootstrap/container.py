@@ -67,7 +67,12 @@ def build_container(
     )
     limits = settings.to_input_limits()
     gate = RequestGate(settings.to_gate_config())
-    lifecycle = ModelLifecycleService(execution, settings.to_model_spec())
+    lifecycle = ModelLifecycleService(
+        execution,
+        settings.to_model_spec(),
+        load_timeout_s=settings.model_load_timeout_s,
+        unload_timeout_s=settings.model_unload_timeout_s,
+    )
     probe = SystemEnvironmentProbe(settings.device)
     return Container(
         settings=settings,
