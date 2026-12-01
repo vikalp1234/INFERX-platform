@@ -130,3 +130,59 @@ def test_unseeded_and_seeded_sampling_configs_accepted():
     uc, *_ = make()
     run(uc, config=GenerationConfig(max_new_tokens=2, temperature=0.8, seed=7), measured=1)
     run(uc, config=GenerationConfig(max_new_tokens=2, temperature=0.8), measured=1)
+
+
+def test_cancel_before_start_stores_a_cancelled_record_and_releases_everything():
+    import threading
+
+    uc, ex, lifecycle, gate, repo = make()
+    cancel = threading.Event()
+    cancel.set()
+    rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 1, 3, None, cancel)
+    assert rec.status == "cancelled" and rec.error_code is None
+    assert rec.observations == ()
+    assert ex.calls.count("generate") == 0
+    assert repo.get(rec.benchmark_id) is not None
+    assert gate.running == 0 and lifecycle.state is ModelState.READY
+
+
+def test_cancel_from_progress_keeps_partial_observations_and_summaries():
+    import threading
+
+    uc, ex, lifecycle, gate, repo = make()
+    cancel = threading.Event()
+
+    def on_progress(done, total):
+        if done == 2:
+            cancel.set()
+
+    rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 1, 5, None, cancel, on_progress)
+    assert rec.status == "cancelled"
+    assert len(rec.observations) == 2
+    assert rec.summaries["total_ms"].n == 2
+    assert ex.calls.count("generate") == 3  # 1 warm-up + 2 measured, nothing after the cancel
+    assert gate.running == 0 and lifecycle.state is ModelState.READY
+
+
+def test_progress_is_reported_after_each_measured_run():
+    uc, *_ = make()
+    seen = []
+    uc.execute(
+        "hello",
+        GenerationConfig(max_new_tokens=3),
+        1,
+        3,
+        None,
+        None,
+        lambda d, t: seen.append((d, t)),
+    )
+    assert seen == [(1, 3), (2, 3), (3, 3)]
+
+
+def test_validate_runs_the_preflight_checks_without_touching_the_model():
+    uc, ex, *_ = make()
+    with pytest.raises(InvalidBenchmarkConfigError):
+        uc.validate("hello", GenerationConfig(max_new_tokens=3), 1, 99, None)
+    with pytest.raises(InvalidBenchmarkConfigError):
+        uc.validate("hello", GenerationConfig(max_new_tokens=3), 1, 3, "=bad")
+    assert "generate" not in ex.calls and "tokenize" not in ex.calls
