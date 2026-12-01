@@ -1,5 +1,5 @@
-import { type MouseEvent, type ReactNode, useRef } from "react";
-import { NavLink } from "react-router-dom";
+import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 import { BackendStatus } from "./BackendStatus";
 import { DemoBanner } from "./DemoBanner";
 
@@ -8,6 +8,16 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 
 export function AppShell({ children }: { children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  const first = useRef(true);
+  // Move focus to the page content after a client-side navigation (not on first load).
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    main.current?.focus();
+  }, [pathname]);
   const skip = (event: MouseEvent) => {
     event.preventDefault();
     main.current?.focus();
