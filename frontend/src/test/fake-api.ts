@@ -19,6 +19,10 @@ export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {
     listRuns: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
     getRun: vi.fn(() => Promise.reject(new Error("getRun not stubbed"))),
     tokenize: vi.fn(() => Promise.resolve({ tokenCount: 0, tokens: [] })),
+    // eslint-disable-next-line require-yield
+    streamGenerate: vi.fn(async function* () {
+      return;
+    }),
     runBenchmark: vi.fn(() => Promise.reject(new Error("runBenchmark not stubbed"))),
     listBenchmarks: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
     getBenchmark: vi.fn(() => Promise.reject(new Error("getBenchmark not stubbed"))),

@@ -119,3 +119,5 @@ export const DEMO_BENCHMARKS: BenchmarkRecord[] = [
     config: { max_new_tokens: 32, temperature: 0 },
   }),
 ];
+
+export const DEMO_STREAM_TEXT = "Synthetic sample text for illustration.";

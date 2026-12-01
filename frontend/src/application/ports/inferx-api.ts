@@ -1,4 +1,5 @@
 import type { BenchmarkComparison, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { ModelStatus } from "../../domain/model";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
@@ -13,6 +14,9 @@ export interface InferxApi {
   listRuns(query: RunQuery): Promise<RunPage>;
   getRun(requestId: string): Promise<RunDetail>;
   tokenize(prompt: string, signal?: AbortSignal): Promise<TokenizeResult>;
+  /** Streams one generation. Pre-stream failures (409/422/429) throw `ApiError` before any
+   * event; later failures arrive as an `error` event. An aborted signal ends it silently. */
+  streamGenerate(req: GenerateRequest, signal: AbortSignal): AsyncGenerator<StreamEvent>;
   runBenchmark(req: BenchmarkRequest, signal?: AbortSignal): Promise<BenchmarkRecord>;
   listBenchmarks(p: { limit: number; offset: number }): Promise<BenchmarkPage>;
   getBenchmark(id: string): Promise<BenchmarkRecord>;

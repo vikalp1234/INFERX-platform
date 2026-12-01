@@ -2,10 +2,11 @@ import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
 import type { BenchmarkComparison, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
-import type { GenerateRequest } from "../../domain/generation";
+import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
-import { toBenchmark, toBenchmarkPage, toComparison, toModelStatus, toRunDetail, toRunPage, toTokenizeResult } from "./mappers";
+import { type SseMessage, parseSse } from "./sse";
+import { toBenchmark, toGenerationMetrics, toBenchmarkPage, toComparison, toModelStatus, toRunDetail, toRunPage, toTokenizeResult } from "./mappers";
 
 export function generateBody(req: GenerateRequest): Record<string, unknown> {
   return {
@@ -38,6 +39,39 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
     // not JSON (for example an HTML 502 from a proxy)
   }
   return new ApiError("unexpected_response", `unexpected response (HTTP ${res.status})`, res.status);
+}
+
+function toStreamEvent(message: SseMessage): StreamEvent | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(message.data);
+  } catch {
+    return null;
+  }
+  const d = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  if (message.event === "token" && typeof d["index"] === "number" && typeof d["text"] === "string") {
+    return { type: "token", index: d["index"], text: d["text"] };
+  }
+  if (message.event === "done") {
+    return {
+      type: "done",
+      requestId: typeof d["request_id"] === "string" ? d["request_id"] : "",
+      finishReason: typeof d["finish_reason"] === "string" ? d["finish_reason"] : null,
+      promptTokens: typeof d["prompt_tokens"] === "number" ? d["prompt_tokens"] : 0,
+      outputTokens: typeof d["output_tokens"] === "number" ? d["output_tokens"] : 0,
+      metrics: toGenerationMetrics(d["metrics"]),
+    };
+  }
+  if (message.event === "error") {
+    const e = (typeof d["error"] === "object" && d["error"] !== null ? d["error"] : {}) as Record<string, unknown>;
+    return {
+      type: "error",
+      code: typeof e["code"] === "string" ? e["code"] : "unknown_error",
+      message: typeof e["message"] === "string" ? e["message"] : "the generation failed",
+      requestId: typeof e["request_id"] === "string" ? e["request_id"] : null,
+    };
+  }
+  return null;
 }
 
 export class HttpInferxApi implements InferxApi {
@@ -116,6 +150,41 @@ export class HttpInferxApi implements InferxApi {
 
   async deleteBenchmark(id: string): Promise<void> {
     await this.fetchOk(`/v1/benchmarks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  async *streamGenerate(req: GenerateRequest, signal: AbortSignal): AsyncGenerator<StreamEvent> {
+    const init: RequestInit = {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify(generateBody(req)),
+      signal,
+    };
+    let res: Response;
+    try {
+      res = await this.fetchOk("/v1/generate/stream", init);
+    } catch (err) {
+      if (signal.aborted) return;
+      throw err;
+    }
+    if (!res.body) {
+      yield { type: "error", code: "stream_ended_unexpectedly", message: "the stream ended unexpectedly", requestId: null };
+      return;
+    }
+    try {
+      for await (const message of parseSse(res.body)) {
+        if (signal.aborted) return;
+        const event = toStreamEvent(message);
+        if (!event) continue;
+        yield event;
+        if (event.type !== "token") return;
+      }
+    } catch {
+      if (signal.aborted) return;
+      yield { type: "error", code: "network_error", message: "the connection was lost during streaming", requestId: null };
+      return;
+    }
+    if (signal.aborted) return;
+    yield { type: "error", code: "stream_ended_unexpectedly", message: "the stream ended unexpectedly", requestId: null };
   }
 
   async exportBenchmark(id: string, format: "csv" | "json"): Promise<ExportedFile> {

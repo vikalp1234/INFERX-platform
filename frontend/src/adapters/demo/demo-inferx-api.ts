@@ -3,9 +3,10 @@ import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
 import type { BenchmarkComparison, BenchmarkMetricKey, BenchmarkPage, BenchmarkRecord, ExportedFile } from "../../domain/benchmark";
 import { BENCHMARK_METRICS } from "../../domain/benchmark";
+import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
-import { DEMO_BENCHMARKS, DEMO_DATA_NOTICE, DEMO_RUNS, demoOffsetsNs } from "./fixtures";
+import { DEMO_BENCHMARKS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, demoOffsetsNs } from "./fixtures";
 
 const STATUS: ModelStatus = {
   loaded: true,
@@ -68,6 +69,24 @@ export class DemoInferxApi implements InferxApi {
   tokenize(prompt: string): Promise<TokenizeResult> {
     const words = prompt.split(/\s+/).filter((w) => w.length > 0);
     return Promise.resolve({ tokenCount: words.length, tokens: words.map((text, id) => ({ id, text })) });
+  }
+
+  async *streamGenerate(_req: GenerateRequest, signal: AbortSignal): AsyncGenerator<StreamEvent> {
+    const words = DEMO_STREAM_TEXT.match(/\S+\s*/g) ?? [];
+    for (const [index, text] of words.entries()) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      if (signal.aborted) return;
+      yield { type: "token", index, text };
+    }
+    const demo = (value: number) => ({ value, provenance: "demo" as const });
+    yield {
+      type: "done",
+      requestId: "demo-stream",
+      finishReason: "stop",
+      promptTokens: 4,
+      outputTokens: words.length,
+      metrics: { ttft: demo(62), tpot: demo(25), decodeTps: demo(40), total: demo(62 + 25 * (words.length - 1)), kvCacheBytes: demo(1_048_576) },
+    };
   }
 
   runBenchmark(): Promise<BenchmarkRecord> {
