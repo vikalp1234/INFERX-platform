@@ -5,7 +5,9 @@ import { Field } from "./Field";
 
 interface Props {
   running: boolean;
+  progress: { done: number; total: number } | null;
   elapsedSeconds: number;
+  onCancel: () => void;
   /** Set (with the reason) when running is not possible, e.g. demo mode. */
   disabledReason: string | null;
   onSubmit: (req: BenchmarkRequest) => void;
@@ -15,9 +17,9 @@ const num = (s: string): number => (s.trim() === "" ? Number.NaN : Number(s));
 const numOrNull = (s: string): number | null => (s.trim() === "" ? null : Number(s));
 
 export const BENCHMARK_LIMITS_COPY =
-  "Basic benchmark: not a benchmark protocol. Runs on the server, one at a time; closing this page or pressing Stop does not cancel a running benchmark.";
+  "Basic benchmark: not a benchmark protocol. Runs on the server, one at a time. Cancel takes effect after the current generation finishes; closing this page does not stop it, and reopening shows the running benchmark.";
 
-export function BenchmarkForm({ running, elapsedSeconds, disabledReason, onSubmit }: Props) {
+export function BenchmarkForm({ running, progress, elapsedSeconds, onCancel, disabledReason, onSubmit }: Props) {
   const promptId = useId();
   const [prompt, setPrompt] = useState("");
   const [maxNew, setMaxNew] = useState("16");
@@ -85,13 +87,19 @@ export function BenchmarkForm({ running, elapsedSeconds, disabledReason, onSubmi
       {disabledReason ? <p className="m-0 text-sm">{disabledReason}</p> : null}
       {running ? (
         <p role="status" className="m-0 font-medium">
-          Running benchmark… {elapsedSeconds}s — this holds the model until it finishes.
+          Running benchmark… {progress ? `${progress.done}/${progress.total} measured runs, ` : ""}
+          {elapsedSeconds}s — this holds the model until it finishes.
         </p>
       ) : null}
       <div>
         <button type="submit" disabled={running || disabledReason !== null} className="rounded border px-4 py-2 font-medium disabled:opacity-60" style={{ borderColor: "var(--border)" }}>
           Run benchmark
         </button>
+        {running ? (
+          <button type="button" onClick={onCancel} className="ml-3 rounded border px-4 py-2 font-medium" style={{ borderColor: "var(--border)" }}>
+            Cancel benchmark
+          </button>
+        ) : null}
       </div>
     </form>
   );

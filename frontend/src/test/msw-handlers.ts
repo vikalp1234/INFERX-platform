@@ -81,6 +81,17 @@ export const comparisonBody = {
   warnings: ["generation config differs"],
 };
 
+export const jobBody = {
+  job_id: "job-1",
+  status: "running",
+  created_at: "2026-12-01T10:00:00.250Z",
+  label: "baseline",
+  completed_runs: 2,
+  total_runs: 5,
+  benchmark_id: null,
+  error_code: null,
+};
+
 export const errorBody = (code: string, message: string, requestId = "rid-1") => ({
   error: { code, message, request_id: requestId },
 });

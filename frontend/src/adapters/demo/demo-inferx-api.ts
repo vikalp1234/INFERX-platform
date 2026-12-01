@@ -1,7 +1,7 @@
 import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
-import type { BenchmarkComparison, BenchmarkMetricKey, BenchmarkPage, BenchmarkRecord, ExportedFile } from "../../domain/benchmark";
+import type { BenchmarkComparison, BenchmarkJob, BenchmarkMetricKey, BenchmarkPage, BenchmarkRecord, ExportedFile } from "../../domain/benchmark";
 import { BENCHMARK_METRICS } from "../../domain/benchmark";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
@@ -90,6 +90,22 @@ export class DemoInferxApi implements InferxApi {
   }
 
   runBenchmark(): Promise<BenchmarkRecord> {
+    return Promise.reject(benchmarkRefused());
+  }
+
+  startBenchmarkJob(): Promise<BenchmarkJob> {
+    return Promise.reject(benchmarkRefused());
+  }
+
+  getBenchmarkJob(): Promise<BenchmarkJob> {
+    return Promise.reject(new ApiError("benchmark_job_not_found", "benchmark job not found", 404));
+  }
+
+  listBenchmarkJobs(): Promise<BenchmarkJob[]> {
+    return Promise.resolve([]);
+  }
+
+  cancelBenchmarkJob(): Promise<BenchmarkJob> {
     return Promise.reject(benchmarkRefused());
   }
 

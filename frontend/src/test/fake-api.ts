@@ -24,6 +24,10 @@ export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {
       return;
     }),
     runBenchmark: vi.fn(() => Promise.reject(new Error("runBenchmark not stubbed"))),
+    startBenchmarkJob: vi.fn(() => Promise.reject(new Error("startBenchmarkJob not stubbed"))),
+    getBenchmarkJob: vi.fn(() => Promise.reject(new Error("getBenchmarkJob not stubbed"))),
+    listBenchmarkJobs: vi.fn(() => Promise.resolve([])),
+    cancelBenchmarkJob: vi.fn(() => Promise.reject(new Error("cancelBenchmarkJob not stubbed"))),
     listBenchmarks: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
     getBenchmark: vi.fn(() => Promise.reject(new Error("getBenchmark not stubbed"))),
     compareBenchmarks: vi.fn(() => Promise.reject(new Error("compareBenchmarks not stubbed"))),

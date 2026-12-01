@@ -4,6 +4,7 @@ import type { Metric } from "../../domain/provenance";
 import {
   BENCHMARK_METRICS,
   type BenchmarkComparison,
+  type BenchmarkJob,
   type BenchmarkMetricKey,
   type BenchmarkObservation,
   type BenchmarkPage,
@@ -137,7 +138,7 @@ export function toBenchmark(data: unknown): BenchmarkRecord {
   const d = asRecord(data, "benchmark");
   const summaries = rec(d["summaries"]);
   const bySummary = Object.fromEntries(BENCHMARK_METRICS.map((k) => [k, toSummary(summaries[k])])) as Record<BenchmarkMetricKey, MetricSummary>;
-  const status = d["status"] === "completed" || d["status"] === "failed" ? d["status"] : "unknown";
+  const status = d["status"] === "completed" || d["status"] === "failed" || d["status"] === "cancelled" ? d["status"] : "unknown";
   return {
     benchmarkId: str(d["benchmark_id"], "benchmark"),
     createdAt: new Date(str(d["created_at"], "benchmark")),
@@ -184,4 +185,26 @@ export function toComparison(data: unknown): BenchmarkComparison {
     }),
     warnings: Array.isArray(d["warnings"]) ? d["warnings"].filter((x): x is string => typeof x === "string") : [],
   };
+}
+
+const JOB_STATUSES = ["queued", "running", "completed", "failed", "cancelled"] as const;
+
+export function toJob(data: unknown): BenchmarkJob {
+  const d = asRecord(data, "benchmark job");
+  return {
+    jobId: str(d["job_id"], "benchmark job"),
+    status: JOB_STATUSES.find((s) => s === d["status"]) ?? "unknown",
+    createdAt: new Date(str(d["created_at"], "benchmark job")),
+    label: strOrNull(d["label"]),
+    completedRuns: typeof d["completed_runs"] === "number" ? d["completed_runs"] : 0,
+    totalRuns: typeof d["total_runs"] === "number" ? d["total_runs"] : 0,
+    benchmarkId: strOrNull(d["benchmark_id"]),
+    errorCode: strOrNull(d["error_code"]),
+  };
+}
+
+export function toJobList(data: unknown): BenchmarkJob[] {
+  const d = asRecord(data, "job list");
+  if (!Array.isArray(d["items"])) throw bad("job list");
+  return d["items"].map(toJob);
 }

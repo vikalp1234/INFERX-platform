@@ -64,3 +64,12 @@ describe("demo benchmarks", () => {
     expect(JSON.parse(json.content)).toMatchObject({ source: "demo" });
   });
 });
+
+describe("demo benchmark jobs", () => {
+  it("refuses to start or cancel, lists nothing and knows no job", async () => {
+    await expect(api.startBenchmarkJob(req)).rejects.toMatchObject({ code: "demo_mode" });
+    await expect(api.cancelBenchmarkJob("x")).rejects.toMatchObject({ code: "demo_mode" });
+    expect(await api.listBenchmarkJobs()).toEqual([]);
+    await expect(api.getBenchmarkJob("x")).rejects.toMatchObject({ code: "benchmark_job_not_found" });
+  });
+});

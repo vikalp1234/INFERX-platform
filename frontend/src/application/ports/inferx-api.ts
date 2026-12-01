@@ -1,4 +1,4 @@
-import type { BenchmarkComparison, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { ModelStatus } from "../../domain/model";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
@@ -18,6 +18,12 @@ export interface InferxApi {
    * event; later failures arrive as an `error` event. An aborted signal ends it silently. */
   streamGenerate(req: GenerateRequest, signal: AbortSignal): AsyncGenerator<StreamEvent>;
   runBenchmark(req: BenchmarkRequest, signal?: AbortSignal): Promise<BenchmarkRecord>;
+  /** Starts a background benchmark (one at a time). Poll with `getBenchmarkJob`. */
+  startBenchmarkJob(req: BenchmarkRequest, signal?: AbortSignal): Promise<BenchmarkJob>;
+  getBenchmarkJob(id: string): Promise<BenchmarkJob>;
+  listBenchmarkJobs(): Promise<BenchmarkJob[]>;
+  /** Cooperative: takes effect after the current generation finishes. */
+  cancelBenchmarkJob(id: string): Promise<BenchmarkJob>;
   listBenchmarks(p: { limit: number; offset: number }): Promise<BenchmarkPage>;
   getBenchmark(id: string): Promise<BenchmarkRecord>;
   compareBenchmarks(a: string, b: string): Promise<BenchmarkComparison>;

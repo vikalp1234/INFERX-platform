@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { BenchmarkComparison, BenchmarkPage, BenchmarkRecord, BenchmarkRequest } from "../domain/benchmark";
+import { ApiError } from "../domain/api-error";
+import { type BenchmarkComparison, type BenchmarkJob, type BenchmarkPage, type BenchmarkRecord, type BenchmarkRequest, isJobActive } from "../domain/benchmark";
 import { useApi } from "./api-context";
 
 const LIST_KEY = "benchmarks";
@@ -34,37 +35,111 @@ export function useComparison(a: string | null, b: string | null) {
   });
 }
 
-/** One in-flight benchmark at a time. Exposes whole elapsed seconds while it runs. */
-export function useRunBenchmark() {
+const POLL_MS = 1000;
+
+/** Runs benchmarks as background jobs: single-flight start, polling, cancel, and re-adopting a
+ * job that is already running (for example after a page reload). `onFinished` is called once per
+ * tracked job when it reaches a terminal status. */
+export function useBenchmarkJob(onFinished?: (job: BenchmarkJob) => void) {
   const api = useApi();
   const client = useQueryClient();
-  const inFlight = useRef(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [elapsedSeconds, setElapsed] = useState(0);
-  const mutation = useMutation<BenchmarkRecord, Error, BenchmarkRequest>({
-    mutationFn: (req) => api.runBenchmark(req),
-    onSettled: () => client.invalidateQueries({ queryKey: [LIST_KEY] }),
+  const starting = useRef(false);
+  // True from the moment a start is requested (or a running job is adopted) until the job ends.
+  // A ref, because a second click can arrive before React re-renders with the new state.
+  const busy = useRef(false);
+  const cancelling = useRef(false);
+  const notified = useRef<string | null>(null);
+  const onFinishedRef = useRef(onFinished);
+  useEffect(() => {
+    onFinishedRef.current = onFinished;
   });
-  const isRunning = mutation.isPending;
 
   useEffect(() => {
-    if (!isRunning) return;
+    let live = true;
+    api
+      .listBenchmarkJobs()
+      .then((jobs) => {
+        const active = jobs.find(isJobActive);
+        if (live && active) {
+          busy.current = true;
+          notified.current = null;
+          setJobId(active.jobId);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api]);
+
+  const query = useQuery<BenchmarkJob>({
+    queryKey: ["benchmark-job", api.mode, jobId],
+    queryFn: () => api.getBenchmarkJob(jobId as string),
+    enabled: jobId !== null,
+    retry: false,
+    refetchInterval: (q) => (isJobActive(q.state.data) ? POLL_MS : false),
+    refetchIntervalInBackground: false,
+  });
+  const job = query.data ?? null;
+  const active = isJobActive(job);
+  const pending = jobId !== null && query.isPending;
+  const gone = query.isError && query.error instanceof ApiError && query.error.code === "benchmark_job_not_found";
+
+  useEffect(() => {
+    if (!active) return;
     const started = Date.now();
     const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 500);
     return () => clearInterval(timer);
-  }, [isRunning]);
+  }, [active, job?.jobId]);
 
-  const run = (req: BenchmarkRequest, onDone?: (record: BenchmarkRecord) => void) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
+  const terminal = job !== null && !active;
+  useEffect(() => {
+    if (terminal || gone) busy.current = false;
+  }, [terminal, gone]);
+  useEffect(() => {
+    if (!terminal || job === null || notified.current === job.jobId) return;
+    notified.current = job.jobId;
+    void client.invalidateQueries({ queryKey: [LIST_KEY] });
+    onFinishedRef.current?.(job);
+  }, [terminal, job, client]);
+
+  const start = (req: BenchmarkRequest) => {
+    if (starting.current || busy.current || active || pending) return;
+    starting.current = true;
+    busy.current = true;
+    setError(null);
     setElapsed(0);
-    mutation.mutate(req, {
-      onSuccess: (record) => onDone?.(record),
-      onSettled: () => {
-        inFlight.current = false;
-      },
-    });
+    api
+      .startBenchmarkJob(req)
+      .then((started) => {
+        notified.current = null;
+        setJobId(started.jobId);
+      })
+      .catch((err: unknown) => {
+        busy.current = false;
+        setError(err);
+      })
+      .finally(() => {
+        starting.current = false;
+      });
   };
-  return { run, isRunning, elapsedSeconds, error: mutation.error };
+
+  const cancel = () => {
+    if (cancelling.current || jobId === null || !active) return;
+    cancelling.current = true;
+    api
+      .cancelBenchmarkJob(jobId)
+      .then((updated) => client.setQueryData(["benchmark-job", api.mode, jobId], updated))
+      .catch((err: unknown) => setError(err))
+      .finally(() => {
+        cancelling.current = false;
+      });
+  };
+
+  return { start, cancel, job: gone ? null : job, isActive: (active || pending) && !gone, isGone: gone, elapsedSeconds, error };
 }
 
 export function useDeleteBenchmark() {

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { DemoInferxApi } from "../../adapters/demo/demo-inferx-api";
 import { ApiError } from "../../domain/api-error";
-import type { BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary } from "../../domain/benchmark";
+import type { BenchmarkJob, BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary } from "../../domain/benchmark";
 import { makeApi } from "../../test/fake-api";
 import { renderApp } from "../../test/render-app";
 
@@ -85,46 +85,103 @@ describe("Benchmark form", () => {
     expect(await screen.findByText(/Number of measured runs must be an integer from 1 to 20/)).toBeInTheDocument();
     expect(screen.getByText(/Label must start with a letter or digit/)).toBeInTheDocument();
     expect(screen.getByText(/top_k\/top_p require temperature > 0/)).toBeInTheDocument();
-    expect(api.runBenchmark).not.toHaveBeenCalled();
+    expect(api.startBenchmarkJob).not.toHaveBeenCalled();
   });
   it("always shows the honest limits copy", async () => {
     renderApp(benchApi([]).api, "/benchmarks");
-    expect(await screen.findByText(/Basic benchmark: not a benchmark protocol\. Runs on the server, one at a time; closing this page or pressing Stop does not cancel a running benchmark\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Basic benchmark: not a benchmark protocol\. Runs on the server, one at a time\. Cancel takes effect after the current generation finishes; closing this page does not stop it, and reopening shows the running benchmark\./)).toBeInTheDocument();
   });
 });
 
-describe("Running a benchmark", () => {
-  it("sends one request on double click, shows elapsed time, then selects the new record", async () => {
+function job(over: Partial<BenchmarkJob> = {}): BenchmarkJob {
+  return { jobId: "job-1", status: "running", createdAt: new Date("2026-12-01T10:00:00Z"), label: null, completedRuns: 0, totalRuns: 3, benchmarkId: null, errorCode: null, ...over };
+}
+
+/** A fake job backend whose state the test drives. */
+function jobApi(records: BenchmarkRecord[] = [], initial: BenchmarkJob | null = null) {
+  const state: { job: BenchmarkJob | null } = { job: initial };
+  const built = benchApi(records, {
+    startBenchmarkJob: vi.fn(() => {
+      state.job = job();
+      return Promise.resolve({ ...state.job });
+    }),
+    getBenchmarkJob: vi.fn(() => (state.job ? Promise.resolve({ ...state.job }) : Promise.reject(new ApiError("benchmark_job_not_found", "benchmark job not found", 404)))),
+    listBenchmarkJobs: vi.fn(() => Promise.resolve(state.job ? [{ ...state.job }] : [])),
+    cancelBenchmarkJob: vi.fn(() => {
+      const partial = rec("c1", { status: "cancelled", observations: [obs(0), obs(1)], label: "partial" });
+      built.records.push(partial);
+      state.job = { ...(state.job as BenchmarkJob), status: "cancelled", completedRuns: 2, benchmarkId: "c1" };
+      return Promise.resolve({ ...state.job });
+    }),
+  });
+  return { ...built, state };
+}
+
+describe("Running a benchmark as a job", () => {
+  it("starts one job on double click, shows progress and Cancel, then selects the finished record", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    let finish: (r: BenchmarkRecord) => void = () => undefined;
-    const { api, records } = benchApi([], {
-      runBenchmark: vi.fn(() => new Promise<BenchmarkRecord>((resolve) => (finish = resolve))),
-    });
+    const { api, state, records } = jobApi([]);
     renderApp(api, "/benchmarks");
     await fill(user);
     await user.dblClick(runButton());
-    expect(api.runBenchmark).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(/Running benchmark…/)).toBeInTheDocument();
+    expect(api.startBenchmarkJob).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Running benchmark… 0\/3 measured runs/)).toBeInTheDocument();
     expect(screen.getByText(/this holds the model until it finishes/)).toBeInTheDocument();
-    act(() => vi.advanceTimersByTime(3000));
-    await waitFor(() => expect(screen.getByText(/Running benchmark… [3-4]s/)).toBeInTheDocument());
-    const done = rec("new-1", { label: "just-run" });
-    records.push(done);
-    await act(async () => finish(done));
+    expect(screen.getByRole("button", { name: "Cancel benchmark" })).toBeEnabled();
+    state.job = { ...(state.job as BenchmarkJob), completedRuns: 2 };
+    await act(async () => vi.advanceTimersByTime(1100));
+    expect(await screen.findByText(/Running benchmark… 2\/3 measured runs/)).toBeInTheDocument();
+    records.push(rec("done-1", { label: "finished" }));
+    state.job = { ...(state.job as BenchmarkJob), status: "completed", completedRuns: 3, benchmarkId: "done-1" };
+    await act(async () => vi.advanceTimersByTime(1100));
     expect(await screen.findByRole("heading", { name: "Benchmark details" })).toBeInTheDocument();
     expect(screen.queryByText(/Running benchmark…/)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/just-run/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/finished/).length).toBeGreaterThan(0);
+    expect(runButton()).toBeEnabled();
+  });
+  it("cancels once, then shows the cancelled record with its partial observations", async () => {
+    const user = userEvent.setup();
+    const { api } = jobApi([]);
+    renderApp(api, "/benchmarks");
+    await fill(user);
+    await user.click(runButton());
+    await user.dblClick(await screen.findByRole("button", { name: "Cancel benchmark" }));
+    expect(api.cancelBenchmarkJob).toHaveBeenCalledTimes(1);
+    const detail = await screen.findByRole("region", { name: "Benchmark details" }, { timeout: 4000 });
+    expect(detail).toHaveTextContent("status: cancelled");
+    expect(within(detail).getByRole("table", { name: /observations/i }).querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Cancel benchmark" })).not.toBeInTheDocument();
+    expect(runButton()).toBeEnabled();
+  });
+  it("re-adopts a running job after a reload without starting a new one", async () => {
+    const { api } = jobApi([], job({ completedRuns: 1 }));
+    renderApp(api, "/benchmarks");
+    expect(await screen.findByText(/Running benchmark… 1\/3 measured runs/)).toBeInTheDocument();
+    expect(api.startBenchmarkJob).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Cancel benchmark" })).toBeEnabled();
+    expect(runButton()).toBeDisabled();
+  });
+  it("says the job is no longer available when polling gets a 404, and re-enables Run", async () => {
+    const user = userEvent.setup();
+    const { api, state } = jobApi([]);
+    renderApp(api, "/benchmarks");
+    await fill(user);
+    await user.click(runButton());
+    await screen.findByText(/Running benchmark…/);
+    state.job = null;
+    expect(await screen.findByText(/no longer available/i, {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByText(/Running benchmark…/)).not.toBeInTheDocument();
     expect(runButton()).toBeEnabled();
   });
   it.each([
     [409, "model_not_loaded", "model is not loaded"],
     [422, "invalid_request", "label is invalid"],
-    [429, "overloaded", "all slots busy"],
-  ])("shows %i %s as an alert with its request id and re-enables the button", async (status, code, message) => {
+    [429, "overloaded", "a benchmark is already running"],
+  ])("shows %i %s on start as an alert with its request id and re-enables the button", async (status, code, message) => {
     const user = userEvent.setup();
-    const runBenchmark = vi.fn(() => Promise.reject(new ApiError(code, message, status, "rid-77")));
-    renderApp(benchApi([], { runBenchmark }).api, "/benchmarks");
+    const startBenchmarkJob = vi.fn(() => Promise.reject(new ApiError(code, message, status, "rid-77")));
+    renderApp(benchApi([], { startBenchmarkJob }).api, "/benchmarks");
     await fill(user);
     await user.click(runButton());
     const alert = await screen.findByRole("alert");
@@ -132,17 +189,36 @@ describe("Running a benchmark", () => {
     expect(alert).toHaveTextContent("Request ID: rid-77");
     expect(runButton()).toBeEnabled();
   });
-  it("does not crash when the request resolves after navigating away", async () => {
+  it("does not crash when the start resolves after navigating away", async () => {
     const user = userEvent.setup();
-    let finish: (r: BenchmarkRecord) => void = () => undefined;
-    const { api } = benchApi([], { runBenchmark: vi.fn(() => new Promise<BenchmarkRecord>((resolve) => (finish = resolve))) });
+    let finish: (j: BenchmarkJob) => void = () => undefined;
+    const { api } = benchApi([], { startBenchmarkJob: vi.fn(() => new Promise<BenchmarkJob>((resolve) => (finish = resolve))) });
     renderApp(api, "/benchmarks");
     await fill(user);
     await user.click(runButton());
-    await screen.findByText(/Running benchmark…/);
     await user.click(screen.getByRole("link", { name: "Overview" }));
     await screen.findByRole("heading", { name: "Overview" });
-    await expect(act(async () => finish(rec("late")))).resolves.toBeUndefined();
+    await expect(act(async () => finish(job()))).resolves.toBeUndefined();
+  });
+  it("has no axe violations while running (with Cancel) and when cancelled", async () => {
+    const user = userEvent.setup();
+    const { api } = jobApi([]);
+    const { container } = renderApp(api, "/benchmarks");
+    await fill(user);
+    await user.click(runButton());
+    await screen.findByRole("button", { name: "Cancel benchmark" });
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(screen.getByRole("button", { name: "Cancel benchmark" }));
+    await screen.findByRole("region", { name: "Benchmark details" }, { timeout: 4000 });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+  it("makes Cancel reachable by keyboard", async () => {
+    const user = userEvent.setup();
+    const { api } = jobApi([], job());
+    renderApp(api, "/benchmarks");
+    const cancel = await screen.findByRole("button", { name: "Cancel benchmark" });
+    for (let i = 0; i < 40 && document.activeElement !== cancel; i += 1) await user.tab();
+    expect(cancel).toHaveFocus();
   });
 });
 
@@ -263,10 +339,9 @@ describe("Demo mode and accessibility", () => {
     expect(clicked[0]).toContain("demo");
     clickSpy.mockRestore();
   });
-  it("has no axe violations in form, running, detail and compare states", async () => {
+  it("has no axe violations in form, detail and compare states", async () => {
     const user = userEvent.setup();
-    let finish: (r: BenchmarkRecord) => void = () => undefined;
-    const { api, records } = benchApi([rec("a"), rec("b")], { runBenchmark: vi.fn(() => new Promise<BenchmarkRecord>((resolve) => (finish = resolve))) });
+    const { api } = benchApi([rec("a"), rec("b")]);
     const { container } = renderApp(api, "/benchmarks");
     await screen.findByRole("table", { name: "Benchmark history" });
     expect(await axe(container)).toHaveNoViolations();
@@ -277,12 +352,6 @@ describe("Demo mode and accessibility", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Compare B" }), "b");
     await screen.findByRole("region", { name: "Comparison" });
     expect(await axe(container)).toHaveNoViolations();
-    await fill(user);
-    await user.click(runButton());
-    await screen.findByText(/Running benchmark…/);
-    expect(await axe(container)).toHaveNoViolations();
-    records.push(rec("z"));
-    await act(async () => finish(rec("z")));
   });
   it("is keyboard operable: the Run button is reachable by Tab", async () => {
     const user = userEvent.setup();

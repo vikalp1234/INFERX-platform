@@ -30,7 +30,7 @@ export interface BenchmarkRecord {
   benchmarkId: string;
   createdAt: Date;
   label: string | null;
-  status: "completed" | "failed" | "unknown";
+  status: "completed" | "failed" | "cancelled" | "unknown";
   errorCode: string | null;
   modelId: string;
   revision: string;
@@ -93,3 +93,19 @@ export function validateBenchmarkRequest(r: BenchmarkRequest): string[] {
   }
   return problems;
 }
+
+export type JobStatus = "queued" | "running" | "completed" | "failed" | "cancelled" | "unknown";
+
+/** A background benchmark job. Holds counts, label and IDs only (never prompt text). */
+export interface BenchmarkJob {
+  jobId: string;
+  status: JobStatus;
+  createdAt: Date;
+  label: string | null;
+  completedRuns: number;
+  totalRuns: number;
+  benchmarkId: string | null;
+  errorCode: string | null;
+}
+
+export const isJobActive = (job: BenchmarkJob | null | undefined): boolean => job?.status === "queued" || job?.status === "running";

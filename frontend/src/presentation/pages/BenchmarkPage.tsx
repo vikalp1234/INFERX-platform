@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useApi } from "../../application/api-context";
-import { useBenchmark, useBenchmarks, useComparison, useDeleteBenchmark, useRunBenchmark } from "../../application/benchmark-queries";
+import { useBenchmark, useBenchmarks, useBenchmarkJob, useComparison, useDeleteBenchmark } from "../../application/benchmark-queries";
 import { formatDateTime } from "../../domain/format";
 import type { Provenance } from "../../domain/provenance";
 import { BenchmarkDetail } from "../components/BenchmarkDetail";
@@ -24,7 +24,9 @@ export function BenchmarkPage() {
   const deleteRef = useRef<HTMLButtonElement>(null);
   const detail = useBenchmark(selected);
   const comparison = useComparison(a || null, b || null);
-  const runner = useRunBenchmark();
+  const runner = useBenchmarkJob((finished) => {
+    if (finished.benchmarkId) setSelected(finished.benchmarkId);
+  });
   const remove = useDeleteBenchmark();
   const demo = api.mode === "demo";
   const items = list.data?.items ?? [];
@@ -46,7 +48,16 @@ export function BenchmarkPage() {
   return (
     <div className="grid grid-cols-1 gap-8">
       <h1 className="text-2xl font-bold">Benchmark Lab</h1>
-      <BenchmarkForm running={runner.isRunning} elapsedSeconds={runner.elapsedSeconds} disabledReason={demo ? DEMO_REASON : null} onSubmit={(req) => runner.run(req, (record) => setSelected(record.benchmarkId))} />
+      <BenchmarkForm
+        running={runner.isActive}
+        progress={runner.job ? { done: runner.job.completedRuns, total: runner.job.totalRuns } : null}
+        elapsedSeconds={runner.elapsedSeconds}
+        onCancel={runner.cancel}
+        disabledReason={demo ? DEMO_REASON : null}
+        onSubmit={runner.start}
+      />
+      {runner.isGone ? <p role="status">The benchmark job is no longer available (the server may have restarted). Check the history below.</p> : null}
+      {runner.job && runner.job.status === "failed" ? <p role="status">The benchmark failed ({runner.job.errorCode ?? "unknown error"}).</p> : null}
       {runner.error ? <ErrorAlert failure={toFailure(runner.error)} /> : null}
 
       <section aria-labelledby={`${id}-hist`} className="grid grid-cols-1 gap-3">
