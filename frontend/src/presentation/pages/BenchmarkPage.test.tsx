@@ -162,6 +162,12 @@ describe("Running a benchmark as a job", () => {
     expect(screen.getByRole("button", { name: "Cancel benchmark" })).toBeEnabled();
     expect(runButton()).toBeDisabled();
   });
+  it("shows elapsed time since the job started, not since this page loaded", async () => {
+    const { api } = jobApi([], job({ createdAt: new Date(Date.now() - 7000), completedRuns: 4 }));
+    renderApp(api, "/benchmarks");
+    expect(await screen.findByText(/Running benchmark… 4\/3 measured runs/)).toBeInTheDocument();
+    expect(await screen.findByText(/\b[6-9]s —/, {}, { timeout: 2000 })).toBeInTheDocument();
+  });
   it("says the job is no longer available when polling gets a 404, and re-enables Run", async () => {
     const user = userEvent.setup();
     const { api, state } = jobApi([]);

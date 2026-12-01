@@ -88,12 +88,16 @@ export function useBenchmarkJob(onFinished?: (job: BenchmarkJob) => void) {
   const pending = jobId !== null && query.isPending;
   const gone = query.isError && query.error instanceof ApiError && query.error.code === "benchmark_job_not_found";
 
+  const createdAtMs = job?.createdAt.getTime();
   useEffect(() => {
     if (!active) return;
-    const started = Date.now();
-    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 500);
+    // Measured from the job's own start so a re-adopted job shows its real age (same-machine
+    // clocks; clamped at 0 if the server clock is ahead).
+    const started = createdAtMs !== undefined && Number.isFinite(createdAtMs) ? createdAtMs : Date.now();
+    const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - started) / 1000)));
+    const timer = setInterval(tick, 500);
     return () => clearInterval(timer);
-  }, [active, job?.jobId]);
+  }, [active, createdAtMs]);
 
   const terminal = job !== null && !active;
   useEffect(() => {
