@@ -24,7 +24,7 @@ const cancelFrame = (id: number) => (typeof cancelAnimationFrame === "function" 
  * to state at most once per animation frame so a fast stream does not render once per token. */
 export function useGeneration() {
   const api = useApi();
-  const { setLastRunId } = useLastRun();
+  const { setLastRun } = useLastRun();
   const [state, setState] = useState<GenerationState>(IDLE);
   const controller = useRef<AbortController | null>(null);
   const buffer = useRef({ text: "", count: 0 });
@@ -83,7 +83,7 @@ export function useGeneration() {
             } else if (event.type === "done") {
               flush();
               setState((s) => ({ ...s, phase: "done", done: event }));
-              if (api.mode === "live" && event.requestId) setLastRunId(event.requestId);
+              if (api.mode === "live" && event.requestId) setLastRun(event.requestId, event.metrics.kvCacheBytes);
               ended = true;
             } else {
               fail({ code: event.code, message: event.message, requestId: event.requestId });
@@ -102,7 +102,7 @@ export function useGeneration() {
         }
       })();
     },
-    [api, flush, schedule, setLastRunId],
+    [api, flush, schedule, setLastRun],
   );
 
   const stop = useCallback(() => {
