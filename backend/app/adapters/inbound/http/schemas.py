@@ -16,10 +16,16 @@ class TokenizeRequest(_Request):
     prompt: str
 
 
+class TokenPiece(BaseModel):
+    id: int
+    text: str
+
+
 class TokenizeResponse(BaseModel):
     request_id: str
     token_count: int
     token_ids: list[int]
+    tokens: list[TokenPiece]
 
 
 class GenerateRequest(_Request):

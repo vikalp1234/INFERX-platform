@@ -72,6 +72,7 @@ class GenerationResult:
 @dataclass(frozen=True)
 class TokenizationResult:
     token_ids: tuple[int, ...]
+    pieces: tuple[str, ...] = ()
 
     @property
     def count(self) -> int:

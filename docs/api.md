@@ -23,7 +23,7 @@ The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVIS
 | `GET /v1/benchmarks/{id}` | One record (raw observations, summaries, config, environment, limitations) |
 | `GET /v1/benchmarks/{id}/export?format=csv\|json` | CSV (one row per observation, numbers and the ID only) or the full JSON record |
 | `DELETE /v1/benchmarks/{id}` | 204, or 404 `benchmark_not_found` |
-| `POST /v1/tokenize` | `{"prompt": str}` → `{"request_id", "token_count", "token_ids"}` |
+| `POST /v1/tokenize` | `{"prompt": str}` → `{"request_id", "token_count", "token_ids", "tokens": [{"id", "text"}]} (`tokens[i].id == token_ids[i]`; the pieces are the decoded text of each token id, returned only to the caller and never logged or stored; a piece may be a partial byte sequence for multi-byte characters) |
 | `POST /v1/generate` | Blocking generation, JSON response |
 | `POST /v1/generate/stream` | Same request, Server-Sent Events response |
 

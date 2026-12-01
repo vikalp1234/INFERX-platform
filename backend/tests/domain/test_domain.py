@@ -56,6 +56,7 @@ def test_generation_config_rejects_non_positive(value):
 
 def test_tokenization_result_count():
     assert TokenizationResult((1, 2, 3)).count == 3
+    assert TokenizationResult((1, 2), ("a", "b")).pieces == ("a", "b")
 
 
 def test_generation_result_fields():

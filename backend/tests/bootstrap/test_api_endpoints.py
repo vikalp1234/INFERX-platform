@@ -44,6 +44,14 @@ def test_tokenize_returns_counts_and_ids():
     assert body["request_id"] == response.headers["x-request-id"]
 
 
+def test_tokenize_returns_pieces_aligned_with_ids():
+    client, _, _ = make_client()
+    body = client.post("/v1/tokenize", json={"prompt": "hello brave new world"}).json()
+    assert [t["id"] for t in body["tokens"]] == body["token_ids"]
+    assert [t["text"] for t in body["tokens"]] == ["hello", "brave", "new", "world"]
+    assert len(body["tokens"]) == body["token_count"] > 0
+
+
 def test_generate_happy_path_returns_labelled_metrics():
     client, _, _ = make_client()
     response = client.post("/v1/generate", json={"prompt": "hello", "max_new_tokens": 3})

@@ -88,10 +88,11 @@ class TransformersInferenceAdapter:
     def tokenize(self, text: str) -> TokenizationResult:
         self._require_loaded()
         try:
-            ids = self._tokenizer(text)["input_ids"]
+            ids = [int(i) for i in self._tokenizer(text)["input_ids"]]
+            pieces = tuple(str(self._tokenizer.decode([i])) for i in ids)
         except Exception as exc:
             raise InferenceFailedError(f"tokenization failed ({type(exc).__name__})") from exc
-        return TokenizationResult(tuple(int(i) for i in ids))
+        return TokenizationResult(tuple(ids), pieces)
 
     def generate(self, prompt: str, config: GenerationConfig) -> GenerationResult:
         self._require_loaded()
