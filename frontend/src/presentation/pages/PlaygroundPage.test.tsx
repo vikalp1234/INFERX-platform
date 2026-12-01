@@ -173,6 +173,17 @@ describe("PlaygroundPage token estimate and model readiness", () => {
     expect(within(screen.getByRole("main")).getByRole("link", { name: /model registry/i })).toHaveAttribute("href", "/registry");
     expect(generate()).toBeDisabled();
   });
+  it.each([
+    ["loading", /model is loading/i],
+    ["unloading", /model is unloading/i],
+    ["error", /model is in an error state/i],
+  ] as const)("explains the %s state instead of saying the model is not loaded", async (state, text) => {
+    const api = makeApi({ getModelStatus: vi.fn(() => Promise.resolve({ ...READY, loaded: false, state })) });
+    renderApp(api, "/playground");
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/model is not loaded/i)).not.toBeInTheDocument();
+    expect(generate()).toBeDisabled();
+  });
   it("demo mode enables Generate under the demo banner and labels the estimate", async () => {
     const user = userEvent.setup();
     renderApp(new DemoInferxApi(), "/playground");

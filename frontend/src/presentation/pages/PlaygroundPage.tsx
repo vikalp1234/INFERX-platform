@@ -33,6 +33,13 @@ function useTokenEstimate(prompt: string): number | null {
   return result !== null && result.prompt === prompt ? result.count : null;
 }
 
+const NOT_READY: Record<string, string> = {
+  loading: "The model is loading; generation is available once it is ready.",
+  unloading: "The model is unloading, so it cannot generate.",
+  error: "The model is in an error state; reload it from the Model registry.",
+};
+const notReadyReason = (state: string | undefined): string => NOT_READY[state ?? ""] ?? "The model is not loaded, so it cannot generate.";
+
 export function PlaygroundPage() {
   const api = useApi();
   const status = useModelStatus();
@@ -42,7 +49,7 @@ export function PlaygroundPage() {
   const streaming = state.phase === "streaming";
 
   const notReady = api.mode === "live" && status.data !== undefined && status.data.state !== "ready" && status.data.state !== "busy";
-  const disabledReason = notReady ? "The model is not loaded, so it cannot generate." : null;
+  const disabledReason = notReady ? notReadyReason(status.data?.state) : null;
 
   return (
     <div className="grid grid-cols-1 gap-6">
