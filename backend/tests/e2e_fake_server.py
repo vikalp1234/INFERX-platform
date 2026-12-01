@@ -22,7 +22,9 @@ class _ReadyServer(uvicorn.Server):
         print("READY", flush=True)
 
 
-def build_app(db_path: str, max_waiting: int, delay_s: float, n_pieces: int):
+def build_app(
+    db_path: str, max_waiting: int, delay_s: float, n_pieces: int, generate_delay_s: float
+):
     settings = Settings(
         _env_file=None,
         env="test",
@@ -30,7 +32,7 @@ def build_app(db_path: str, max_waiting: int, delay_s: float, n_pieces: int):
         model_control_enabled=True,
         max_waiting_requests=max_waiting,
     )
-    fake = FakeModelExecution(delay_s=delay_s, n_pieces=n_pieces)
+    fake = FakeModelExecution(delay_s=delay_s, n_pieces=n_pieces, generate_delay_s=generate_delay_s)
     return create_app(build_container(settings, fake))
 
 
@@ -38,11 +40,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--db", required=True)
-    parser.add_argument("--max-waiting", type=int, default=0)
+    parser.add_argument("--max-waiting", type=int, default=1)
     parser.add_argument("--delay-s", type=float, default=0.05)
     parser.add_argument("--n-pieces", type=int, default=60)
+    parser.add_argument("--generate-delay-s", type=float, default=0.05)
     args = parser.parse_args()
-    app = build_app(args.db, args.max_waiting, args.delay_s, args.n_pieces)
+    app = build_app(args.db, args.max_waiting, args.delay_s, args.n_pieces, args.generate_delay_s)
     config = uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning")
     asyncio.run(_ReadyServer(config).serve())
 
