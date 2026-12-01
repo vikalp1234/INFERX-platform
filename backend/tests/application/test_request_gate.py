@@ -106,3 +106,47 @@ def test_slot_is_a_context_manager():
     with g.acquire():
         assert g.running == 1
     assert g.running == 0
+
+
+def test_queued_waiter_leaves_promptly_when_cancelled():
+    from app.domain.exceptions import RequestCancelledError
+
+    g = gate(max_concurrent=1, max_waiting=1, wait_timeout_s=30.0)
+    held = g.acquire()
+    cancel = threading.Event()
+    result: list[object] = []
+
+    def waiter():
+        try:
+            g.acquire(cancel)
+            result.append("acquired")
+        except Exception as exc:
+            result.append(exc)
+
+    thread = threading.Thread(target=waiter, daemon=True)
+    thread.start()
+    wait_until(lambda: g.waiting == 1)
+    cancel.set()
+    thread.join(0.5)
+    assert not thread.is_alive()
+    assert isinstance(result[0], RequestCancelledError)
+    assert g.waiting == 0
+    assert g.running == 1  # the held slot is unaffected
+    held.release()
+
+
+def test_waiter_without_cancel_still_times_out():
+    g = gate(max_concurrent=1, max_waiting=1, wait_timeout_s=0.1)
+    held = g.acquire()
+    with pytest.raises(OverloadedError):
+        g.acquire()
+    held.release()
+
+
+def test_cancel_already_set_does_not_block_a_free_slot():
+    g = gate()
+    cancel = threading.Event()
+    cancel.set()
+    slot = g.acquire(cancel)
+    assert g.running == 1
+    slot.release()

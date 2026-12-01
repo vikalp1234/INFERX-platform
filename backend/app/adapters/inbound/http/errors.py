@@ -23,6 +23,7 @@ from app.domain.exceptions import (
     ModelNotLoadedError,
     OverloadedError,
     PersistenceUnavailableError,
+    RequestCancelledError,
     RunNotFoundError,
 )
 
@@ -68,6 +69,8 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 404, "benchmark_not_found", "benchmark not found"
     if isinstance(exc, PersistenceUnavailableError):
         return 503, "persistence_unavailable", "run store unavailable"
+    if isinstance(exc, RequestCancelledError):
+        return 499, "request_cancelled", "request cancelled"
     if isinstance(exc, OverloadedError):
         return 429, "overloaded", "server is at capacity"
     if isinstance(exc, InferenceFailedError):

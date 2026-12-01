@@ -55,7 +55,7 @@ class StreamGeneration:
         cancel: threading.Event | None,
         request_id: str,
     ) -> Iterator[StreamItem]:
-        slot = self._gate.acquire()
+        slot = self._gate.acquire(cancel)
         try:
             busy = self._lifecycle.inference() if self._lifecycle else nullcontext()
             with busy:

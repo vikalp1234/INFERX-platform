@@ -36,7 +36,9 @@ class FakeModelExecution:
         n_pieces: int = 3,
         load_gate: threading.Event | None = None,
         fail_generate_after: int | None = None,
+        generate_delay_s: float = 0.0,
     ) -> None:
+        self.generate_delay_s = generate_delay_s  # sleep inside generate() (tests only)
         self.fail_generate_after = fail_generate_after  # generate() raises after this many ok calls
         self.generate_ok = 0
         self.load_gate = load_gate  # when set, load() blocks until the event is set
@@ -101,6 +103,8 @@ class FakeModelExecution:
 
     def generate(self, prompt: str, config: GenerationConfig) -> GenerationResult:
         self.calls.append("generate")
+        if self.generate_delay_s:
+            time.sleep(self.generate_delay_s)
         if not self._loaded:
             raise ModelNotLoadedError("model is not loaded")
         if self.fail_generate or (

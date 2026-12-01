@@ -6,9 +6,12 @@ that waits longer than ``wait_timeout_s``, is rejected with ``OverloadedError``.
 """
 
 import threading
+import time
 from dataclasses import dataclass
 
-from app.domain.exceptions import OverloadedError
+from app.domain.exceptions import OverloadedError, RequestCancelledError
+
+_CANCEL_POLL_S = 0.05
 
 
 @dataclass(frozen=True)
@@ -65,7 +68,8 @@ class RequestGate:
             ):
                 raise OverloadedError("server is at capacity")
 
-    def acquire(self) -> GateSlot:
+    def acquire(self, cancel: threading.Event | None = None) -> GateSlot:
+        """Take a slot, waiting in the bounded room. A set ``cancel`` event ends the wait."""
         with self._cond:
             if self._running < self._config.max_concurrent:
                 self._running += 1
@@ -73,15 +77,19 @@ class RequestGate:
             if self._waiting >= self._config.max_waiting:
                 raise OverloadedError("server is at capacity")
             self._waiting += 1
+            deadline = time.monotonic() + self._config.wait_timeout_s
             try:
-                admitted = self._cond.wait_for(
-                    lambda: self._running < self._config.max_concurrent,
-                    timeout=self._config.wait_timeout_s,
-                )
+                while True:
+                    if self._running < self._config.max_concurrent:
+                        break
+                    if cancel is not None and cancel.is_set():
+                        raise RequestCancelledError("request cancelled while queued")
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise OverloadedError("timed out waiting for capacity")
+                    self._cond.wait(min(remaining, _CANCEL_POLL_S))
             finally:
                 self._waiting -= 1
-            if not admitted:
-                raise OverloadedError("timed out waiting for capacity")
             self._running += 1
             return GateSlot(self)
 

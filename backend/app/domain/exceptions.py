@@ -45,6 +45,10 @@ class OverloadedError(InferxError):
     """The service is at capacity; the request was not (or could not be) admitted."""
 
 
+class RequestCancelledError(InferxError):
+    """The caller went away (or the service is shutting down) before the request ran."""
+
+
 class InvalidTransitionError(InferxError):
     """A lifecycle state change that the state machine does not allow."""
 
