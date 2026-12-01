@@ -8,6 +8,7 @@ from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlche
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.run_repository import RunRepository
+from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.services.run_recorder import RunRecorder
@@ -48,6 +49,7 @@ class Container:
     benchmark_history: BenchmarkHistory
     compare_benchmarks: CompareBenchmarks
     export_benchmark: ExportBenchmark
+    benchmark_jobs: BenchmarkJobs
 
 
 def build_container(
@@ -74,6 +76,15 @@ def build_container(
         unload_timeout_s=settings.model_unload_timeout_s,
     )
     probe = SystemEnvironmentProbe(settings.device)
+    run_benchmark = RunBenchmark(
+        execution,
+        limits,
+        gate,
+        lifecycle,
+        benchmark_repository,
+        probe,
+        settings.to_model_spec(),
+    )
     return Container(
         settings=settings,
         execution=execution,
@@ -90,16 +101,9 @@ def build_container(
         get_model_status=GetModelStatus(
             lifecycle, settings.to_model_spec(), settings.model_control_enabled
         ),
-        run_benchmark=RunBenchmark(
-            execution,
-            limits,
-            gate,
-            lifecycle,
-            benchmark_repository,
-            probe,
-            settings.to_model_spec(),
-        ),
+        run_benchmark=run_benchmark,
         benchmark_history=BenchmarkHistory(benchmark_repository),
         compare_benchmarks=CompareBenchmarks(benchmark_repository),
         export_benchmark=ExportBenchmark(benchmark_repository),
+        benchmark_jobs=BenchmarkJobs(run_benchmark),
     )

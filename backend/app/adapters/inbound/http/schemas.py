@@ -109,6 +109,21 @@ class BenchmarkRequest(GenerateRequest):
     label: str | None = None
 
 
+class JobResponse(BaseModel):
+    job_id: str
+    status: str
+    created_at: datetime
+    label: str | None
+    completed_runs: int
+    total_runs: int
+    benchmark_id: str | None
+    error_code: str | None
+
+
+class JobListResponse(BaseModel):
+    items: list[JobResponse]
+
+
 class BenchmarkObservationResponse(BaseModel):
     index: int
     output_tokens: int

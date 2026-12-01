@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.adapters.inbound.http.request_id import new_request_id
 from app.domain.exceptions import (
+    BenchmarkJobNotFoundError,
     BenchmarkNotFoundError,
     ControlDisabledError,
     InferenceFailedError,
@@ -69,6 +70,8 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 404, "run_not_found", "run not found"
     if isinstance(exc, BenchmarkNotFoundError):
         return 404, "benchmark_not_found", "benchmark not found"
+    if isinstance(exc, BenchmarkJobNotFoundError):
+        return 404, "benchmark_job_not_found", "benchmark job not found"
     if isinstance(exc, PersistenceUnavailableError):
         return 503, "persistence_unavailable", "run store unavailable"
     if isinstance(exc, ModelLoadTimeoutError):
