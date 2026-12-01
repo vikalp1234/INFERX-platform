@@ -43,11 +43,11 @@ describe("demo and live banners", () => {
 });
 
 describe("navigation and landmarks", () => {
-  it("has exactly the two real pages and marks the current one", async () => {
+  it("has exactly the real pages so far and marks the current one", async () => {
     renderApp(makeApi(), "/registry");
     const nav = screen.getByRole("navigation", { name: /main/i });
     const links = Array.from(nav.querySelectorAll("a"));
-    expect(links.map((a) => a.textContent)).toEqual(["Overview", "Model registry"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Overview", "Playground", "Model registry"]);
     expect(screen.getByRole("link", { name: "Model registry" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
     await screen.findByRole("main");
@@ -60,6 +60,8 @@ describe("navigation and landmarks", () => {
     expect(screen.getByRole("link", { name: /skip to main content/i })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Overview" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Playground" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Model registry" })).toHaveFocus();
   });
