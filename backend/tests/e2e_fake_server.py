@@ -1,0 +1,51 @@
+"""Real uvicorn process for the frontend end-to-end tests: the actual FastAPI app, the real
+HTTP/SSE stack and SQLite, but the fake model (this file lives under tests/, never in app/).
+
+Run from backend/:  uv run python -m tests.e2e_fake_server --port 8123 --db /tmp/e2e.db
+Prints READY once the server accepts connections.
+"""
+
+import argparse
+import asyncio
+
+import uvicorn
+
+from app.bootstrap.app_factory import create_app
+from app.bootstrap.container import build_container
+from app.infrastructure.config.settings import Settings
+from tests.fakes.fake_model_execution import FakeModelExecution
+
+
+class _ReadyServer(uvicorn.Server):
+    async def startup(self, sockets=None) -> None:  # type: ignore[no-untyped-def]
+        await super().startup(sockets)
+        print("READY", flush=True)
+
+
+def build_app(db_path: str, max_waiting: int, delay_s: float, n_pieces: int):
+    settings = Settings(
+        _env_file=None,
+        env="test",
+        database_url=f"sqlite:///{db_path}",
+        model_control_enabled=True,
+        max_waiting_requests=max_waiting,
+    )
+    fake = FakeModelExecution(delay_s=delay_s, n_pieces=n_pieces)
+    return create_app(build_container(settings, fake))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--db", required=True)
+    parser.add_argument("--max-waiting", type=int, default=0)
+    parser.add_argument("--delay-s", type=float, default=0.05)
+    parser.add_argument("--n-pieces", type=int, default=60)
+    args = parser.parse_args()
+    app = build_app(args.db, args.max_waiting, args.delay_s, args.n_pieces)
+    config = uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning")
+    asyncio.run(_ReadyServer(config).serve())
+
+
+if __name__ == "__main__":
+    main()

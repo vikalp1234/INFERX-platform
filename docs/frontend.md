@@ -34,6 +34,10 @@ flowchart TB
 - `domain` imports nothing outside `domain`; `application` imports `domain` and `@tanstack/react-query`; `adapters` import `domain` and application ports; `presentation` never imports `adapters`; only `src/app/composition.ts` and `src/main.tsx` choose adapters.
 - `dangerouslySetInnerHTML` is banned by lint: every API string is rendered as text.
 
+## End-to-end test (Node, no browser)
+
+`npm run e2e` (CI job `e2e`) starts the real FastAPI app as a uvicorn process with the **fake model** (`backend/tests/e2e_fake_server.py`, a temporary SQLite file, a dynamic port) and drives the real `HttpInferxApi` against it: load, tokenize, SSE streaming, run detail, benchmarks, exports, delete, 409/429 errors, abort freeing the model, and `model_busy` on unload. It needs `uv` and the backend dependencies (`uv sync` in `backend/`). The timings are synthetic: this test proves the client, the SSE bytes, the mapping and the error paths, not model speed. It does not test browser rendering (that is covered by the component tests and the manual real-model run in `docs/v1.0.0-verification.md`). Browser automation (Playwright) is deliberately not used in v1.0.0.
+
 ## Dependencies and licenses
 
 Production dependencies (versions from `package-lock.json`, licenses read from each package's `package.json`):
