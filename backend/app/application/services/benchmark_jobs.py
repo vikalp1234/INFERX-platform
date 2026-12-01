@@ -20,6 +20,7 @@ from app.domain.exceptions import (
     BenchmarkJobNotFoundError,
     ModelNotLoadedError,
     OverloadedError,
+    RequestCancelledError,
 )
 from app.domain.inference.generation import GenerationConfig
 
@@ -159,6 +160,8 @@ class BenchmarkJobs:
             job.benchmark_id = record.benchmark_id
             job.error_code = record.error_code
             job.status = record.status
+        except RequestCancelledError:
+            job.status = "cancelled"  # cancelled while still queued for the model
         except ModelNotLoadedError:
             job.error_code, job.status = "model_not_loaded", "failed"
         except OverloadedError:

@@ -134,3 +134,7 @@ See [the v1.0.0 Plan A architecture notes](architecture/v1.0.0-backend-lifecycle
 ## Not supported yet
 
 Authentication, per-user rate limits, load/unload timeouts, cancel-by-ID, stop sequences, chat templates, prompt/response retention (never stored), benchmarks (next v1.0.0 plan).
+
+## Shutdown behavior (v1.1.0)
+
+When the server stops (SIGTERM/Ctrl+C), the app cancels active and queued streams (recorded as `cancelled`) and benchmark jobs (partial record stored as `cancelled`), waits up to `INFERX_SHUTDOWN_GRACE_S` (default 10 s) for work to drain, unloads the model if it is idle, and closes the database engine. A generation that ignores cancel (for example a long non-streaming `generate` inside a benchmark) can outlast the grace period: the model is then left loaded and the process exits when the server's own timeout ends. In-flight jobs are not resumed after a restart.

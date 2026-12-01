@@ -31,6 +31,15 @@ class StreamGeneration:
         self._gate = gate
         self._lifecycle = lifecycle
         self._recorder = recorder
+        self._active_cancels: set[threading.Event] = set()
+        self._active_lock = threading.Lock()
+
+    def cancel_all(self) -> None:
+        """Ask every active or queued stream to stop (used on shutdown)."""
+        with self._active_lock:
+            events = list(self._active_cancels)
+        for event in events:
+            event.set()
 
     def execute(
         self, prompt: str, config: GenerationConfig, cancel: threading.Event | None = None
@@ -46,16 +55,23 @@ class StreamGeneration:
         elif not self._execution.is_loaded():
             raise ModelNotLoadedError("model is not loaded")
         self._gate.check_capacity()
+        cancel = cancel if cancel is not None else threading.Event()
         return self._run(prompt, config, cancel, current_request_id())
 
     def _run(
         self,
         prompt: str,
         config: GenerationConfig,
-        cancel: threading.Event | None,
+        cancel: threading.Event,
         request_id: str,
     ) -> Iterator[StreamItem]:
-        slot = self._gate.acquire(cancel)
+        with self._active_lock:
+            self._active_cancels.add(cancel)
+        try:
+            slot = self._gate.acquire(cancel)
+        except BaseException:
+            self._forget(cancel)
+            raise
         try:
             busy = self._lifecycle.inference() if self._lifecycle else nullcontext()
             with busy:
@@ -84,6 +100,11 @@ class StreamGeneration:
                         inner.close()
         finally:
             slot.release()
+            self._forget(cancel)
+
+    def _forget(self, cancel: threading.Event) -> None:
+        with self._active_lock:
+            self._active_cancels.discard(cancel)
 
     def _record_finished(
         self, request_id: str, config: GenerationConfig, item: StreamFinished

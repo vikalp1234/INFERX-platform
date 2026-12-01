@@ -65,7 +65,7 @@ The maintainer owns repository security policy, protected-branch settings, scann
 ### 10. Model control and run history (v1.0.0 Plan A)
 
 - `POST /v1/model/load|unload` are disabled by default (`INFERX_MODEL_CONTROL_ENABLED=false`) because the API has no authentication; enable them only when the API is reachable solely by trusted local users.
-- Run history stores configuration, timings, token counts and an environment snapshot. It never stores prompts, generated text or token IDs; deletion is by API (`DELETE /v1/runs/{id}`) or by removing the SQLite files. The database lives in git-ignored `backend/data/`.
+- Run history stores configuration, timings, token counts and an environment snapshot. It never stores prompts, generated text or token IDs; deletion is by API (`DELETE /v1/runs/{id}`) or by removing the SQLite files. The database lives in git-ignored `backend/data/`. Background benchmark jobs (v1.1.0) hold only counts, the label and IDs in memory; they never hold prompt text, and a running job can be cancelled by anyone who can reach the API (there is still no authentication).
 
 ### 11. Frontend (v1.0.0 Plan C)
 

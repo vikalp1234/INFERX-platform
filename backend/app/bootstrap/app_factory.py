@@ -2,6 +2,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import anyio.to_thread
 from fastapi import FastAPI
 
 from app.adapters.inbound.http.benchmark_jobs import benchmark_jobs_router
@@ -41,6 +42,7 @@ def create_app(container: Container | None = None) -> FastAPI:
             except InferxError as exc:
                 logger.error("autoload_failed", extra={"error_type": type(exc).__name__})
         yield
+        await anyio.to_thread.run_sync(container.shutdown, container.settings.shutdown_grace_s)
 
     production = container.settings.env == "production"
     # Interactive docs are a development aid; they are not served in production.
