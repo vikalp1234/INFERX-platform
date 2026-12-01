@@ -41,7 +41,15 @@ def create_app(container: Container | None = None) -> FastAPI:
                 logger.error("autoload_failed", extra={"error_type": type(exc).__name__})
         yield
 
-    app = FastAPI(title="INFERX", lifespan=lifespan)
+    production = container.settings.env == "production"
+    # Interactive docs are a development aid; they are not served in production.
+    app = FastAPI(
+        title="INFERX",
+        lifespan=lifespan,
+        docs_url=None if production else "/docs",
+        redoc_url=None if production else "/redoc",
+        openapi_url=None if production else "/openapi.json",
+    )
     app.state.container = container
     app.state.api_deps = ApiDependencies(
         tokenize_prompt=container.tokenize_prompt,
