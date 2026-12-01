@@ -4,6 +4,28 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
+Reliability and cancellation. Backward compatible: every v1.0.0 route, status code and field is unchanged. Still no authentication; not production-ready. Evidence and the "not verified" list: [docs/v1.1.0-verification.md](docs/v1.1.0-verification.md).
+
+### Added
+- Background benchmark jobs: `POST /v1/benchmarks/jobs` (202), `GET /v1/benchmarks/jobs`, `GET /v1/benchmarks/jobs/{id}`, `POST /v1/benchmarks/jobs/{id}/cancel`; progress, one job at a time, cancel-by-ID, a `cancelled` benchmark status that keeps the partial results. The synchronous `POST /v1/benchmarks` is unchanged.
+- Model load/unload timeouts (`INFERX_MODEL_LOAD_TIMEOUT_S`, `INFERX_MODEL_UNLOAD_TIMEOUT_S`); 504 `model_load_timeout` / `model_unload_timeout`; a late-finishing abandoned load is unloaded again and can never change the state.
+- Graceful shutdown (`INFERX_SHUTDOWN_GRACE_S`): cancels active streams and jobs, waits for work to drain, unloads the model, disposes the database engine. Run uvicorn with `--timeout-graceful-shutdown N` so open streams cannot delay it indefinitely.
+- Benchmark Lab runs benchmarks as jobs: live progress, a Cancel button, re-adoption of a running job after a reload.
+- Error code `benchmark_job_not_found` (404); compare warns about cancelled records.
+
+### Changed
+- A streaming client that disconnects while queued now leaves the queue within about 0.1 s instead of waiting out `INFERX_QUEUE_WAIT_TIMEOUT_S`.
+- The benchmark copy no longer says a running benchmark cannot be cancelled.
+
+### Fixed
+- The elapsed counter of a re-adopted job counts from the job's own start.
+- A cancelled queue wait no longer leaves an unretrieved exception in the logs.
+
+### Notes
+- Cancel takes effect after the current generation finishes. Jobs are in memory (a restart loses an in-flight job). The load/unload timeouts are lower bounds when a native load holds the interpreter lock.
+
 ### Fixed
 - `inferx_version` in environment snapshots now reports the real version in a source checkout instead of "unknown".
 

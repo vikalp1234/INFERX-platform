@@ -5,8 +5,8 @@ INFERX v1.0.0 is a **learning and measurement tool for local or trusted use**. I
 ## Starting it
 
 1. Backend (from `backend/`): `uv sync --extra ml`, then
-   `INFERX_MODEL_CONTROL_ENABLED=true uv run uvicorn app.main:app` (load the model from the UI) or
-   `INFERX_AUTOLOAD_MODEL=true uv run uvicorn app.main:app` (load at startup). The first load may download the approved model into your Hugging Face cache.
+   `INFERX_MODEL_CONTROL_ENABLED=true uv run uvicorn app.main:app --timeout-graceful-shutdown 10` (load the model from the UI) or
+   `INFERX_AUTOLOAD_MODEL=true uv run uvicorn app.main:app --timeout-graceful-shutdown 10` (load at startup). The flag bounds how long Ctrl+C waits for open streams. The first load may download the approved model into your Hugging Face cache.
 2. Frontend (from `frontend/`): `npm ci && npm run dev`, open http://localhost:5173.
 3. **Demo mode** needs no backend: `VITE_DEMO_MODE=true npm run dev`. Every page then shows "Demo mode — sample data, not measurements" and every number carries a `demo` badge. Live mode never falls back to demo data: if the backend is down you see an error.
 
