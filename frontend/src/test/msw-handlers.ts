@@ -31,6 +31,56 @@ export const runBody = {
   source: "live",
 };
 
+export const tokenizeBody = {
+  request_id: "req-tok",
+  token_count: 3,
+  token_ids: [10, 11, 12],
+  tokens: [
+    { id: 10, text: "Hello" },
+    { id: 11, text: " world" },
+    { id: 12, text: "\n" },
+  ],
+};
+
+const summary = (n: number, v: number | null) => ({ n, min: v, mean: v, median: v, max: v });
+
+export const benchmarkBody = {
+  benchmark_id: "bench-1",
+  created_at: "2026-11-29T10:00:00.5Z",
+  label: "baseline",
+  status: "completed",
+  error_code: null,
+  model_id: modelBody.model_id,
+  revision: modelBody.revision,
+  prompt_tokens: 5,
+  config: { max_new_tokens: 8, temperature: 0 },
+  warmup_runs: 1,
+  measured_runs: 2,
+  observations: [
+    { index: 0, output_tokens: 8, ttft_ms: 70.5, tpot_ms: 25.1, decode_tps: 39.8, total_ms: 250.2, token_offsets_ns: [1, 2, 3] },
+    { index: 1, output_tokens: 1, ttft_ms: 72, tpot_ms: null, decode_tps: null, total_ms: 80, token_offsets_ns: [1] },
+  ],
+  summaries: {
+    ttft_ms: summary(2, 71.25),
+    tpot_ms: summary(1, 25.1),
+    decode_tps: summary(1, 39.8),
+    total_ms: summary(2, 165.1),
+  },
+  environment: { python: "3.12.16", device: "cpu" },
+  limitations: ["Basic benchmark: not a benchmark protocol."],
+  source: "live",
+};
+
+export const comparisonBody = {
+  a: "bench-1",
+  b: "bench-2",
+  metrics: [
+    { metric: "ttft_ms", n_a: 2, n_b: 2, mean_a: 70, mean_b: 75, delta: 5, delta_percent: 7.1428 },
+    { metric: "tpot_ms", n_a: 0, n_b: 2, mean_a: null, mean_b: 20, delta: null, delta_percent: null },
+  ],
+  warnings: ["generation config differs"],
+};
+
 export const errorBody = (code: string, message: string, requestId = "rid-1") => ({
   error: { code, message, request_id: requestId },
 });

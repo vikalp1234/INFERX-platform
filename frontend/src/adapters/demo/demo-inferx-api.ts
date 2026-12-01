@@ -1,8 +1,11 @@
 import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
-import type { RunPage, RunQuery } from "../../domain/run";
-import { DEMO_RUNS } from "./fixtures";
+import type { BenchmarkComparison, BenchmarkMetricKey, BenchmarkPage, BenchmarkRecord, ExportedFile } from "../../domain/benchmark";
+import { BENCHMARK_METRICS } from "../../domain/benchmark";
+import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
+import type { TokenizeResult } from "../../domain/tokenize";
+import { DEMO_BENCHMARKS, DEMO_DATA_NOTICE, DEMO_RUNS, demoOffsetsNs } from "./fixtures";
 
 const STATUS: ModelStatus = {
   loaded: true,
@@ -13,6 +16,26 @@ const STATUS: ModelStatus = {
 };
 
 const refused = () => new ApiError("demo_mode", "Model control is unavailable in demo mode.", 0);
+const benchmarkRefused = () => new ApiError("demo_mode", "Benchmarks cannot be run or deleted in demo mode.", 0);
+
+function comparisonWarnings(a: BenchmarkRecord, b: BenchmarkRecord): string[] {
+  const found: string[] = [];
+  const checks: [boolean, string][] = [
+    [a.modelId !== b.modelId, "model differs between the two benchmarks"],
+    [a.revision !== b.revision, "model revision differs between the two benchmarks"],
+    [a.promptTokens !== b.promptTokens, "prompt token counts differ"],
+    [JSON.stringify(a.config) !== JSON.stringify(b.config), "generation config differs"],
+    [JSON.stringify(a.environment) !== JSON.stringify(b.environment), "environment differs"],
+    [a.measuredRuns !== b.measuredRuns, "requested measured run counts differ"],
+    [a.status === "failed", "benchmark A failed part-way; its observations are incomplete"],
+    [b.status === "failed", "benchmark B failed part-way; its observations are incomplete"],
+  ];
+  for (const [bad, message] of checks) if (bad) found.push(message);
+  if (Math.min(a.observations.length, b.observations.length) < 3) {
+    found.push("fewer than 3 observations in at least one benchmark");
+  }
+  return found;
+}
 
 /** Serves labelled synthetic data. Never talks to a network. */
 export class DemoInferxApi implements InferxApi {
@@ -34,5 +57,84 @@ export class DemoInferxApi implements InferxApi {
     const newestFirst = [...DEMO_RUNS].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     const filtered = query.status ? newestFirst.filter((r) => r.status === query.status) : newestFirst;
     return Promise.resolve({ items: filtered.slice(query.offset, query.offset + query.limit), total: filtered.length });
+  }
+
+  getRun(requestId: string): Promise<RunDetail> {
+    const run = DEMO_RUNS.find((r) => r.requestId === requestId);
+    if (!run) return Promise.reject(new ApiError("run_not_found", "run not found", 404));
+    return Promise.resolve({ ...run, tokenOffsetsNs: demoOffsetsNs(run), config: { note: "synthetic demo run" } });
+  }
+
+  tokenize(prompt: string): Promise<TokenizeResult> {
+    const words = prompt.split(/\s+/).filter((w) => w.length > 0);
+    return Promise.resolve({ tokenCount: words.length, tokens: words.map((text, id) => ({ id, text })) });
+  }
+
+  runBenchmark(): Promise<BenchmarkRecord> {
+    return Promise.reject(benchmarkRefused());
+  }
+
+  listBenchmarks(p: { limit: number; offset: number }): Promise<BenchmarkPage> {
+    const newestFirst = [...DEMO_BENCHMARKS].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return Promise.resolve({ items: newestFirst.slice(p.offset, p.offset + p.limit), total: newestFirst.length });
+  }
+
+  private find(id: string): BenchmarkRecord {
+    const found = DEMO_BENCHMARKS.find((b) => b.benchmarkId === id);
+    if (!found) throw new ApiError("benchmark_not_found", "benchmark not found", 404);
+    return found;
+  }
+
+  getBenchmark(id: string): Promise<BenchmarkRecord> {
+    try {
+      return Promise.resolve(this.find(id));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  compareBenchmarks(aId: string, bId: string): Promise<BenchmarkComparison> {
+    try {
+      const a = this.find(aId);
+      const b = this.find(bId);
+      const metrics = BENCHMARK_METRICS.map((metric: BenchmarkMetricKey) => {
+        const meanA = a.summaries[metric].mean;
+        const meanB = b.summaries[metric].mean;
+        const delta = meanA === null || meanB === null ? null : meanB - meanA;
+        return {
+          metric,
+          nA: a.summaries[metric].n,
+          nB: b.summaries[metric].n,
+          meanA,
+          meanB,
+          delta,
+          deltaPercent: delta === null || !meanA ? null : (delta / meanA) * 100,
+        };
+      });
+      return Promise.resolve({ a: aId, b: bId, metrics, warnings: comparisonWarnings(a, b) });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  deleteBenchmark(): Promise<void> {
+    return Promise.reject(benchmarkRefused());
+  }
+
+  exportBenchmark(id: string, format: "csv" | "json"): Promise<ExportedFile> {
+    try {
+      const b = this.find(id);
+      if (format === "json") {
+        const content = JSON.stringify({ notice: DEMO_DATA_NOTICE, ...b }, null, 2);
+        return Promise.resolve({ filename: `benchmark-${id}.json`, mime: "application/json", content });
+      }
+      const rows = b.observations.map((o) =>
+        [b.benchmarkId, o.index, o.outputTokens, o.ttftMs ?? "", o.tpotMs ?? "", o.decodeTps ?? "", o.totalMs].join(","),
+      );
+      const header = "benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms";
+      return Promise.resolve({ filename: `benchmark-${id}.csv`, mime: "text/csv", content: `${[header, ...rows].join("\n")}\n` });
+    } catch (e) {
+      return Promise.reject(e);
+    }
   }
 }

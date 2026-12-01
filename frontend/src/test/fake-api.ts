@@ -17,6 +17,14 @@ export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {
     loadModel: vi.fn(() => Promise.resolve(READY)),
     unloadModel: vi.fn(() => Promise.resolve({ ...READY, loaded: false, state: "unloaded" as const })),
     listRuns: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
+    getRun: vi.fn(() => Promise.reject(new Error("getRun not stubbed"))),
+    tokenize: vi.fn(() => Promise.resolve({ tokenCount: 0, tokens: [] })),
+    runBenchmark: vi.fn(() => Promise.reject(new Error("runBenchmark not stubbed"))),
+    listBenchmarks: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
+    getBenchmark: vi.fn(() => Promise.reject(new Error("getBenchmark not stubbed"))),
+    compareBenchmarks: vi.fn(() => Promise.reject(new Error("compareBenchmarks not stubbed"))),
+    deleteBenchmark: vi.fn(() => Promise.resolve()),
+    exportBenchmark: vi.fn(() => Promise.resolve({ filename: "benchmark-x.json", mime: "application/json", content: "{}" })),
     ...overrides,
   };
 }
