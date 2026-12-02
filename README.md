@@ -18,6 +18,7 @@ INFERX is an open-source engineering platform to understand, inspect, measure, c
 | HTTP API and SSE streaming (no auth; local use) | v0.3 | IMPLEMENTED (see [evidence](docs/v0.3.0-verification.md)) |
 | Streaming playground, inference visualizer, benchmark lab UI, demo data, end-to-end test (v1.0.0 line, untagged) | v1.0 (plan D) | IMPLEMENTED (see [evidence](docs/v1.0.0-verification.md)) |
 | Core learning platform (all of the above) | v1.0 | RELEASED (v1.0.0) |
+| Statistics and benchmark protocol: percentiles with minimum-sample rules, prompt hash, 200-run cap (v2.0.0 line, plan A, untagged) | v2.0 (plan A) | IMPLEMENTED (see [evidence](docs/v2.0.0-a-verification.md)) |
 | Load/unload timeouts, graceful shutdown, cancellable benchmark jobs, queued-disconnect handling (v1.1.0 candidate, untagged) | v1.1 | IMPLEMENTED (see [evidence](docs/v1.1.0-verification.md)) |
 | Repeatable benchmarks | v2.0 | PLANNED |
 | Multi-engine adapters | v3.0 | PLANNED |
