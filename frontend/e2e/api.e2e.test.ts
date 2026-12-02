@@ -25,6 +25,15 @@ async function expectApiError(promise: Promise<unknown>, code: string, status: n
   return err as ApiError;
 }
 
+async function waitIdle() {
+  for (let i = 0; i < 80; i += 1) {
+    const jobs = await api.listBenchmarkJobs();
+    const status = await api.getModelStatus();
+    if (!jobs.some((j) => j.status === "queued" || j.status === "running") && status.state === "ready") return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 describe("error paths before a model is loaded", () => {
   it("reports an unloaded model and rejects streaming with 409 model_not_loaded", async () => {
     const status = await api.getModelStatus();
@@ -100,6 +109,40 @@ describe("full flow", () => {
   });
 });
 
+describe("queued client disconnect", () => {
+  it("a client that leaves the waiting room frees its place promptly and does not disturb the running stream", async () => {
+    for (let i = 0; i < 60; i += 1) {
+      if ((await api.getModelStatus()).state === "ready") break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const holder = new AbortController();
+    const first = api.streamGenerate(gen({ maxNewTokens: 60 }), holder.signal);
+    expect((await first.next()).value).toMatchObject({ type: "token" });
+    const leaverAbort = new AbortController();
+    const leaver = api.streamGenerate(gen(), leaverAbort.signal);
+    const leaving = leaver.next();
+    await new Promise((r) => setTimeout(r, 200)); // it is queued now (waiting room holds one)
+    leaverAbort.abort();
+    await leaving.catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 400)); // the server polls for disconnects (< 0.5 s)
+    // If the leaver still occupied the waiting room this would be rejected with 429 right away.
+    const next = api.streamGenerate(gen(), new AbortController().signal);
+    const outcome = await Promise.race([
+      next.next().then(
+        () => "started",
+        (e: unknown) => (e instanceof ApiError ? e.code : "error"),
+      ),
+      new Promise<string>((r) => setTimeout(() => r("queued"), 500)),
+    ]);
+    expect(["queued", "started"]).toContain(outcome);
+    // the running stream is unaffected
+    expect((await first.next()).value).toMatchObject({ type: "token" });
+    holder.abort();
+    await first.next();
+    await next.return(undefined);
+  });
+});
+
 describe("overload, abort and busy paths", () => {
   it("aborting mid-stream releases the model so the next request succeeds", async () => {
     const ac = new AbortController();
@@ -123,12 +166,18 @@ describe("overload, abort and busy paths", () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
-  it("a second concurrent stream beyond the gate is rejected with 429 overloaded", async () => {
-    const ac = new AbortController();
-    const first = api.streamGenerate(gen({ maxNewTokens: 60 }), ac.signal);
+  it("a stream beyond the gate and the waiting room is rejected with 429 overloaded", async () => {
+    const holder = new AbortController();
+    const first = api.streamGenerate(gen({ maxNewTokens: 60 }), holder.signal);
     expect((await first.next()).value).toMatchObject({ type: "token" });
+    const waiterAbort = new AbortController();
+    const waiter = api.streamGenerate(gen(), waiterAbort.signal);
+    const waiting = waiter.next(); // admitted to the waiting room, pending until a slot frees
+    await new Promise((r) => setTimeout(r, 200));
     await expectApiError(api.streamGenerate(gen(), new AbortController().signal).next(), "overloaded", 429);
-    ac.abort();
+    waiterAbort.abort();
+    await waiting.catch(() => undefined);
+    holder.abort();
     await first.next();
   });
 
@@ -159,5 +208,69 @@ describe("overload, abort and busy paths", () => {
       }
     }
     expect(last).toBe("unloaded");
+  });
+});
+
+describe("background benchmark jobs", () => {
+  const jobRequest = (over: Record<string, unknown> = {}) => ({ ...gen(), warmupRuns: 0, measuredRuns: 20, label: null, ...over });
+
+  it("loads the model again", async () => {
+    expect(await api.loadModel()).toMatchObject({ state: "ready" });
+  });
+
+  it("runs a job to completion and the finished record resolves", async () => {
+    await waitIdle();
+    const started = await api.startBenchmarkJob(jobRequest({ measuredRuns: 3 }));
+    expect(["queued", "running", "completed"]).toContain(started.status);
+    let job = started;
+    for (let i = 0; i < 100 && job.status !== "completed"; i += 1) {
+      await new Promise((r) => setTimeout(r, 50));
+      job = await api.getBenchmarkJob(started.jobId);
+    }
+    expect(job.status).toBe("completed");
+    expect(job.benchmarkId).toBeTruthy();
+    expect((await api.getBenchmark(job.benchmarkId as string)).observations).toHaveLength(3);
+  });
+
+  it("shows progress, rejects a second start with 429, then cancels with partial results and frees the model", async () => {
+    await waitIdle();
+    const started = await api.startBenchmarkJob(jobRequest());
+    let job = started;
+    for (let i = 0; i < 100 && job.completedRuns < 2; i += 1) {
+      await new Promise((r) => setTimeout(r, 50));
+      job = await api.getBenchmarkJob(started.jobId);
+    }
+    expect(job.completedRuns).toBeGreaterThanOrEqual(2);
+    expect(job.status).toBe("running");
+    await expectApiError(api.startBenchmarkJob(jobRequest()), "overloaded", 429);
+    const cancelRequested = Date.now();
+    await api.cancelBenchmarkJob(started.jobId);
+    for (let i = 0; i < 100 && job.status !== "cancelled"; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      job = await api.getBenchmarkJob(started.jobId);
+    }
+    expect(job.status).toBe("cancelled");
+    expect(Date.now() - cancelRequested).toBeLessThan(2000); // one fake generation is ~50 ms
+    const record = await api.getBenchmark(job.benchmarkId as string);
+    expect(record.status).toBe("cancelled");
+    expect(record.observations.length).toBeGreaterThanOrEqual(2);
+    expect(record.observations.length).toBeLessThan(20);
+    await waitIdle();
+    expect((await collect(gen())).at(-1)?.type).toBe("done"); // the model accepts the next request
+  });
+
+  it("cancel is idempotent on a finished job and unknown jobs are 404", async () => {
+    const jobs = await api.listBenchmarkJobs();
+    const finished = jobs.find((j) => j.status === "cancelled") as NonNullable<(typeof jobs)[number]>;
+    expect((await api.cancelBenchmarkJob(finished.jobId)).status).toBe("cancelled");
+    await expectApiError(api.getBenchmarkJob("no-such-job"), "benchmark_job_not_found", 404);
+    await expectApiError(api.cancelBenchmarkJob("no-such-job"), "benchmark_job_not_found", 404);
+  });
+
+  it("keeps the synchronous benchmark route working and never exposes prompt text in jobs", async () => {
+    await waitIdle();
+    const record = await api.runBenchmark({ ...gen(), warmupRuns: 0, measuredRuns: 2, label: "sync" });
+    expect(record.status).toBe("completed");
+    expect(JSON.stringify(await api.listBenchmarkJobs())).not.toContain(PROMPT_MARKER);
   });
 });

@@ -34,7 +34,7 @@ erDiagram
     string benchmark_id PK "server-generated uuid4 hex"
     datetime created_at "UTC"
     string label "optional, validated, JSON-only on export"
-    string status "completed | failed"
+    string status "completed | failed | cancelled"
     string error_code "null unless failed"
     string model_id
     string revision

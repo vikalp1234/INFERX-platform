@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../domain/api-error";
-import { BASE, benchmarkBody, comparisonBody, errorBody, modelBody, runBody, tokenizeBody } from "../../test/msw-handlers";
+import { BASE, benchmarkBody, comparisonBody, errorBody, jobBody, modelBody, runBody, tokenizeBody } from "../../test/msw-handlers";
 import { server } from "../../test/server";
 import { HttpInferxApi } from "./http-inferx-api";
 
@@ -157,3 +157,70 @@ describe("benchmarks", () => {
 });
 
 void modelBody;
+
+describe("benchmark jobs", () => {
+  it("starts a job with the snake_case body and maps the 202 view", async () => {
+    let body: unknown;
+    server.use(
+      http.post(`${BASE}/v1/benchmarks/jobs`, async ({ request: r }) => {
+        body = await r.json();
+        return HttpResponse.json(jobBody, { status: 202 });
+      }),
+    );
+    const job = await api.startBenchmarkJob(request);
+    expect(body).toMatchObject({ prompt: "hi", max_new_tokens: 8, warmup_runs: 1, measured_runs: 2, label: "baseline" });
+    expect(job).toEqual({
+      jobId: "job-1",
+      status: "running",
+      createdAt: new Date("2026-12-01T10:00:00.250Z"),
+      label: "baseline",
+      completedRuns: 2,
+      totalRuns: 5,
+      benchmarkId: null,
+      errorCode: null,
+    });
+  });
+  it("maps an unknown status to unknown and a finished job's benchmark id", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/jobs/job-1`, () => HttpResponse.json({ ...jobBody, status: "weird", benchmark_id: "b1" })));
+    expect(await api.getBenchmarkJob("job-1")).toMatchObject({ status: "unknown", benchmarkId: "b1" });
+    server.use(http.get(`${BASE}/v1/benchmarks/jobs/job-1`, () => HttpResponse.json({ ...jobBody, status: "cancelled", benchmark_id: "b1" })));
+    expect((await api.getBenchmarkJob("job-1")).status).toBe("cancelled");
+  });
+  it("lists jobs and cancels by id", async () => {
+    server.use(
+      http.get(`${BASE}/v1/benchmarks/jobs`, () => HttpResponse.json({ items: [jobBody] })),
+      http.post(`${BASE}/v1/benchmarks/jobs/job-1/cancel`, () => HttpResponse.json({ ...jobBody, status: "cancelled" })),
+    );
+    expect(await api.listBenchmarkJobs()).toHaveLength(1);
+    expect((await api.cancelBenchmarkJob("job-1")).status).toBe("cancelled");
+  });
+  it.each([
+    [429, "overloaded"],
+    [422, "invalid_request"],
+    [409, "model_not_loaded"],
+  ])("surfaces %i %s on start with its request id", async (status, code) => {
+    server.use(http.post(`${BASE}/v1/benchmarks/jobs`, () => HttpResponse.json(errorBody(code, "nope", "rid-4"), { status })));
+    await expectApiErr(api.startBenchmarkJob(request), code, status);
+  });
+  it("404 benchmark_job_not_found on poll and cancel", async () => {
+    server.use(
+      http.get(`${BASE}/v1/benchmarks/jobs/zzz`, () => HttpResponse.json(errorBody("benchmark_job_not_found", "benchmark job not found"), { status: 404 })),
+      http.post(`${BASE}/v1/benchmarks/jobs/zzz/cancel`, () => HttpResponse.json(errorBody("benchmark_job_not_found", "benchmark job not found"), { status: 404 })),
+    );
+    await expectApiErr(api.getBenchmarkJob("zzz"), "benchmark_job_not_found", 404);
+    await expectApiErr(api.cancelBenchmarkJob("zzz"), "benchmark_job_not_found", 404);
+  });
+  it("maps a cancelled benchmark record", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/bench-1`, () => HttpResponse.json({ ...benchmarkBody, status: "cancelled" })));
+    expect((await api.getBenchmark("bench-1")).status).toBe("cancelled");
+  });
+});
+
+async function expectApiErr(promise: Promise<unknown>, code: string, status: number) {
+  const err = await promise.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(ApiError);
+  expect(err).toMatchObject({ code, status });
+}

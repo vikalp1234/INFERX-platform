@@ -66,7 +66,7 @@ class BenchmarkRecord:
     benchmark_id: str
     created_at: datetime  # timezone-aware UTC
     label: str | None
-    status: Literal["completed", "failed"]
+    status: Literal["completed", "failed", "cancelled"]
     error_code: str | None
     model_id: str
     revision: str

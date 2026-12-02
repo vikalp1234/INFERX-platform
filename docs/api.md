@@ -46,6 +46,8 @@ Unknown fields are rejected. Sampling rules are those of `GenerationConfig` ([in
 
 - **Synchronous.** The request stays open for `warmup_runs + measured_runs` generations and holds the only inference slot and the model's `busy` state for the whole run, so the model cannot be unloaded mid-benchmark and a concurrent benchmark or generate gets 429 (or waits, per the gate settings). Asynchronous benchmark jobs are a v2.0.0 item.
 - **Failure part-way:** the record is stored with `status: "failed"`, the `error_code` and the observations completed so far, and returned with HTTP 200. A model that is not loaded at the start returns 409 `model_not_loaded` and stores nothing.
+- **Cancelled:** a record with `status: "cancelled"` holds the observations gathered before the cancel (see the background jobs below); compare warns that it is incomplete.
+- **Background jobs (v1.1.0):** `POST /v1/benchmarks/jobs` (same body as `POST /v1/benchmarks`) returns **202** `{job_id, status, created_at, label, completed_runs, total_runs, benchmark_id, error_code}` immediately; `GET /v1/benchmarks/jobs` lists recent jobs (newest first), `GET /v1/benchmarks/jobs/{job_id}` polls, `POST /v1/benchmarks/jobs/{job_id}/cancel` cancels. Status is `queued`, `running`, `completed`, `failed` or `cancelled`; when finished, `benchmark_id` points at the stored record. One job at a time (a second start is 429 `overloaded`); validation errors are 422 before anything starts; an unknown or evicted job is 404 `benchmark_job_not_found`. Cancellation is cooperative: it takes effect after the **current generation finishes** (at most `max_new_tokens` tokens), and the partial record is stored as `cancelled`. Jobs live in memory (20 finished jobs kept); a process restart loses an in-flight job. Jobs hold no prompt text.
 - **What is stored:** config, `prompt_tokens`, environment snapshot, raw per-token offsets of every measured run, and the fixed `limitations` list. **No prompt or generated text.**
 - **Summaries** are `n`, `min`, `mean`, `median`, `max` per metric (`ttft_ms`, `tpot_ms`, `decode_tps`, `total_ms`) over non-null values. **No percentiles.** A one-token run has `null` TPOT and decode TPS.
 - **Compare** reports `mean_a`, `mean_b`, `delta` (b − a) and `delta_percent` (`null` when the baseline mean is missing or 0) and never claims significance. `warnings` lists, with fixed texts, any difference in model, revision, prompt token count, generation config, environment or requested run count; failed records; and fewer than 3 observations.
@@ -82,6 +84,7 @@ Always `{"error": {"code", "message", "request_id"}}`; `request_id` equals the `
 | 404 | `run_not_found` | unknown run request ID |
 | 404 | `benchmark_not_found` | unknown benchmark ID (also for either ID of a comparison) |
 | 503 | `persistence_unavailable` | the run store failed; inference itself is unaffected |
+| 504 | `model_load_timeout` / `model_unload_timeout` | load or unload exceeded `INFERX_MODEL_LOAD_TIMEOUT_S` (600) / `INFERX_MODEL_UNLOAD_TIMEOUT_S` (60); the state becomes `error`. The abandoned call cannot be killed; a load that finishes late is unloaded again |
 | 429 | `overloaded` | all slots busy and the waiting room is full (`Retry-After: 1`); inside an already-started stream a wait timeout becomes an `error` event with this code |
 | 500 | `inference_failed` | runtime failure during generation |
 | 500 | `internal_error` | anything unexpected |
@@ -131,3 +134,7 @@ See [the v1.0.0 Plan A architecture notes](architecture/v1.0.0-backend-lifecycle
 ## Not supported yet
 
 Authentication, per-user rate limits, load/unload timeouts, cancel-by-ID, stop sequences, chat templates, prompt/response retention (never stored), benchmarks (next v1.0.0 plan).
+
+## Shutdown behavior (v1.1.0)
+
+Run the server with `uvicorn app.main:app --timeout-graceful-shutdown 10`: uvicorn only runs the app's shutdown hook after open connections close, so without the flag an in-flight stream delays shutdown until it ends (observed: 14.9 s). When the server stops (SIGTERM/Ctrl+C), the app cancels active and queued streams (recorded as `cancelled`) and benchmark jobs (partial record stored as `cancelled`), waits up to `INFERX_SHUTDOWN_GRACE_S` (default 10 s) for work to drain, unloads the model if it is idle, and closes the database engine. A generation that ignores cancel (for example a long non-streaming `generate` inside a benchmark) can outlast the grace period: the model is then left loaded and the process exits when the server's own timeout ends. In-flight jobs are not resumed after a restart.

@@ -1,12 +1,12 @@
 import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
-import type { BenchmarkComparison, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
 import { type SseMessage, parseSse } from "./sse";
-import { toBenchmark, toGenerationMetrics, toBenchmarkPage, toComparison, toModelStatus, toRunDetail, toRunPage, toTokenizeResult } from "./mappers";
+import { toBenchmark, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toTokenizeResult } from "./mappers";
 
 export function generateBody(req: GenerateRequest): Record<string, unknown> {
   return {
@@ -132,6 +132,23 @@ export class HttpInferxApi implements InferxApi {
   async runBenchmark(req: BenchmarkRequest, signal?: AbortSignal): Promise<BenchmarkRecord> {
     const body = { ...generateBody(req), warmup_runs: req.warmupRuns, measured_runs: req.measuredRuns, label: req.label };
     return toBenchmark(await this.request("/v1/benchmarks", jsonInit(body, signal)));
+  }
+
+  async startBenchmarkJob(req: BenchmarkRequest, signal?: AbortSignal): Promise<BenchmarkJob> {
+    const body = { ...generateBody(req), warmup_runs: req.warmupRuns, measured_runs: req.measuredRuns, label: req.label };
+    return toJob(await this.request("/v1/benchmarks/jobs", jsonInit(body, signal)));
+  }
+
+  async getBenchmarkJob(id: string): Promise<BenchmarkJob> {
+    return toJob(await this.request(`/v1/benchmarks/jobs/${encodeURIComponent(id)}`));
+  }
+
+  async listBenchmarkJobs(): Promise<BenchmarkJob[]> {
+    return toJobList(await this.request("/v1/benchmarks/jobs"));
+  }
+
+  async cancelBenchmarkJob(id: string): Promise<BenchmarkJob> {
+    return toJob(await this.request(`/v1/benchmarks/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }));
   }
 
   async listBenchmarks(p: { limit: number; offset: number }): Promise<BenchmarkPage> {

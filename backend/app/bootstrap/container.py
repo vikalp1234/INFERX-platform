@@ -1,3 +1,6 @@
+import logging
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.adapters.outbound.inference.transformers_adapter import TransformersInferenceAdapter
@@ -8,6 +11,7 @@ from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlche
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.run_repository import RunRepository
+from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.services.run_recorder import RunRecorder
@@ -24,9 +28,16 @@ from app.application.use_cases.run_history import RunHistory
 from app.application.use_cases.stream_generation import StreamGeneration
 from app.application.use_cases.tokenize_prompt import TokenizePrompt
 from app.application.use_cases.unload_model import UnloadModel
+from app.domain.models.lifecycle import ModelState
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.database.engine import build_engine, build_session_factory
 from app.infrastructure.runtime.system_environment_probe import SystemEnvironmentProbe
+
+logger = logging.getLogger(__name__)
+
+
+def _noop() -> None:
+    return None
 
 
 @dataclass
@@ -48,6 +59,30 @@ class Container:
     benchmark_history: BenchmarkHistory
     compare_benchmarks: CompareBenchmarks
     export_benchmark: ExportBenchmark
+    benchmark_jobs: BenchmarkJobs
+    dispose: Callable[[], None] = _noop
+
+    def shutdown(self, grace_s: float) -> None:
+        """Stop accepting work's tail: cancel streams and jobs, wait up to ``grace_s`` for the
+        gate to drain, unload the model if idle and dispose the engine. Never raises."""
+        logger.info("shutdown_started")
+        self.benchmark_jobs.cancel_all()
+        self.stream_generation.cancel_all()
+        deadline = time.monotonic() + grace_s
+        while time.monotonic() < deadline and (
+            self.gate.running > 0 or self.gate.waiting > 0 or not self.benchmark_jobs.wait_idle(0)
+        ):
+            time.sleep(0.02)
+        if self.lifecycle.state is ModelState.READY:
+            try:
+                self.lifecycle.unload()
+            except Exception as exc:
+                logger.error("shutdown_unload_failed", extra={"error_type": type(exc).__name__})
+        try:
+            self.dispose()
+        except Exception as exc:
+            logger.error("shutdown_dispose_failed", extra={"error_type": type(exc).__name__})
+        logger.info("shutdown_finished")
 
 
 def build_container(
@@ -58,8 +93,11 @@ def build_container(
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
     execution = execution or TransformersInferenceAdapter(device=settings.device)
+    dispose: Callable[[], None] = _noop
     if run_repository is None or benchmark_repository is None:
-        sessions = build_session_factory(build_engine(settings.database_url))
+        engine = build_engine(settings.database_url)
+        dispose = engine.dispose
+        sessions = build_session_factory(engine)
         run_repository = run_repository or SqlAlchemyRunRepository(sessions)
         benchmark_repository = benchmark_repository or SqlAlchemyBenchmarkRepository(sessions)
     recorder = RunRecorder(
@@ -67,8 +105,22 @@ def build_container(
     )
     limits = settings.to_input_limits()
     gate = RequestGate(settings.to_gate_config())
-    lifecycle = ModelLifecycleService(execution, settings.to_model_spec())
+    lifecycle = ModelLifecycleService(
+        execution,
+        settings.to_model_spec(),
+        load_timeout_s=settings.model_load_timeout_s,
+        unload_timeout_s=settings.model_unload_timeout_s,
+    )
     probe = SystemEnvironmentProbe(settings.device)
+    run_benchmark = RunBenchmark(
+        execution,
+        limits,
+        gate,
+        lifecycle,
+        benchmark_repository,
+        probe,
+        settings.to_model_spec(),
+    )
     return Container(
         settings=settings,
         execution=execution,
@@ -85,16 +137,10 @@ def build_container(
         get_model_status=GetModelStatus(
             lifecycle, settings.to_model_spec(), settings.model_control_enabled
         ),
-        run_benchmark=RunBenchmark(
-            execution,
-            limits,
-            gate,
-            lifecycle,
-            benchmark_repository,
-            probe,
-            settings.to_model_spec(),
-        ),
+        run_benchmark=run_benchmark,
         benchmark_history=BenchmarkHistory(benchmark_repository),
         compare_benchmarks=CompareBenchmarks(benchmark_repository),
         export_benchmark=ExportBenchmark(benchmark_repository),
+        benchmark_jobs=BenchmarkJobs(run_benchmark),
+        dispose=dispose,
     )

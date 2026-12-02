@@ -42,6 +42,8 @@ def _warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ...]:
         (a.measured_runs != b.measured_runs, "requested measured run counts differ"),
         (a.status == "failed", "benchmark A failed part-way; its observations are incomplete"),
         (b.status == "failed", "benchmark B failed part-way; its observations are incomplete"),
+        (a.status == "cancelled", "benchmark A was cancelled; its observations are incomplete"),
+        (b.status == "cancelled", "benchmark B was cancelled; its observations are incomplete"),
     )
     found.extend(message for condition, message in checks if condition)
     if min(len(a.observations), len(b.observations)) < _MIN_OBSERVATIONS:

@@ -45,6 +45,22 @@ class OverloadedError(InferxError):
     """The service is at capacity; the request was not (or could not be) admitted."""
 
 
+class BenchmarkJobNotFoundError(InferxError):
+    """No benchmark job with that ID (it may have been evicted)."""
+
+
+class ModelLoadTimeoutError(InferxError):
+    """Loading the model did not finish within the configured timeout."""
+
+
+class ModelUnloadTimeoutError(InferxError):
+    """Unloading the model did not finish within the configured timeout."""
+
+
+class RequestCancelledError(InferxError):
+    """The caller went away (or the service is shutting down) before the request ran."""
+
+
 class InvalidTransitionError(InferxError):
     """A lifecycle state change that the state machine does not allow."""
 

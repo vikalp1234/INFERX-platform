@@ -5,8 +5,8 @@ INFERX v1.0.0 is a **learning and measurement tool for local or trusted use**. I
 ## Starting it
 
 1. Backend (from `backend/`): `uv sync --extra ml`, then
-   `INFERX_MODEL_CONTROL_ENABLED=true uv run uvicorn app.main:app` (load the model from the UI) or
-   `INFERX_AUTOLOAD_MODEL=true uv run uvicorn app.main:app` (load at startup). The first load may download the approved model into your Hugging Face cache.
+   `INFERX_MODEL_CONTROL_ENABLED=true uv run uvicorn app.main:app --timeout-graceful-shutdown 10` (load the model from the UI) or
+   `INFERX_AUTOLOAD_MODEL=true uv run uvicorn app.main:app --timeout-graceful-shutdown 10` (load at startup). The flag bounds how long Ctrl+C waits for open streams. The first load may download the approved model into your Hugging Face cache.
 2. Frontend (from `frontend/`): `npm ci && npm run dev`, open http://localhost:5173.
 3. **Demo mode** needs no backend: `VITE_DEMO_MODE=true npm run dev`. Every page then shows "Demo mode — sample data, not measurements" and every number carries a `demo` badge. Live mode never falls back to demo data: if the backend is down you see an error.
 
@@ -28,7 +28,7 @@ INFERX v1.0.0 is a **learning and measurement tool for local or trusted use**. I
 
 **Visualizer** — *Tokenization*: type text and see the model's real token pieces and ids (`·` space, `↵` newline, `→` tab; a multi-byte character may appear as `�` pieces because tokens can split inside a character). *Run timeline*: pick a run to see the time to first token and the interval between tokens, with a table equivalent. *KV cache*: the estimate for the last run you generated. *Prefill and decode*: a conceptual diagram labelled "Illustrative, not measured".
 
-**Benchmarks** — run a small repeatable benchmark: warm-up runs (discarded, 0–5) and measured runs (1–20) of one prompt. It runs on the server and **cannot be cancelled** once started; closing the page does not stop it. You get n, min, mean, median and max per metric (no percentiles), the raw per-run values, the configuration, the environment and the limitations. Compare two benchmarks to see means and deltas; read the warnings first (different config, model, a failed run, fewer than 3 runs). Export a record as CSV or JSON; delete a record with confirmation. Benchmarks cannot be run or deleted in demo mode.
+**Benchmarks** — run a small repeatable benchmark: warm-up runs (discarded, 0–5) and measured runs (1–20) of one prompt. It runs on the server as a background job, one at a time, with live progress (for example "2/5 measured runs"). **Cancel benchmark** stops it after the current generation finishes (at most a few seconds) and keeps the runs completed so far as a record with status `cancelled`. Closing or reloading the page does not stop it, and reopening the page shows the running benchmark again; a backend restart loses an in-flight job. You get n, min, mean, median and max per metric (no percentiles), the raw per-run values, the configuration, the environment and the limitations. Compare two benchmarks to see means and deltas; read the warnings first (different config, model, a failed run, fewer than 3 runs). Export a record as CSV or JSON; delete a record with confirmation. Benchmarks cannot be run or deleted in demo mode.
 
 **Model registry** — the approved model with its pinned revision, load and unload. Controls need `INFERX_MODEL_CONTROL_ENABLED=true` on the backend and are disabled while the model is busy.
 

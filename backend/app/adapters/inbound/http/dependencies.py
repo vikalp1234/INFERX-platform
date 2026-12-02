@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
@@ -31,6 +32,7 @@ class ApiDependencies:
     benchmark_history: BenchmarkHistory
     compare_benchmarks: CompareBenchmarks
     export_benchmark: ExportBenchmark
+    benchmark_jobs: BenchmarkJobs
 
 
 def get_api_dependencies(request: Request) -> ApiDependencies:

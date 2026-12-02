@@ -140,3 +140,15 @@ def test_json_document_has_limitations_summaries_and_offsets():
     json.dumps(doc)
     with pytest.raises(BenchmarkNotFoundError):
         ExportBenchmark(repo_with()).csv("a")
+
+
+def test_compare_warns_about_a_cancelled_record():
+    from dataclasses import replace
+
+    repo = InMemoryBenchmarkRepository()
+    a = rec("a")
+    b = replace(rec("b"), status="cancelled")
+    repo.add(a)
+    repo.add(b)
+    warnings = CompareBenchmarks(repo).execute("a", "b").warnings
+    assert "benchmark B was cancelled; its observations are incomplete" in warnings

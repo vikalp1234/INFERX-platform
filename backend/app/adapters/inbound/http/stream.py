@@ -90,6 +90,8 @@ async def generate_stream(body: GenerateRequest, request: Request, deps: Deps) -
             with anyio.CancelScope(shield=True):
                 if pending is not None and not pending.done():
                     await asyncio.wait({pending})
+                if pending is not None and pending.done() and not pending.cancelled():
+                    pending.exception()  # mark retrieved: a cancelled queue wait is expected
                 await run_in_threadpool(items.close)  # type: ignore[attr-defined]
 
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}

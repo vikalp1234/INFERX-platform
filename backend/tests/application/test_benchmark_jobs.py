@@ -1,0 +1,133 @@
+import threading
+import time
+
+import pytest
+
+from app.application.dto.limits import InputLimits
+from app.application.services.benchmark_jobs import BenchmarkJobs
+from app.application.services.model_lifecycle import ModelLifecycleService
+from app.application.services.request_gate import GateConfig, RequestGate
+from app.application.use_cases.run_benchmark import RunBenchmark
+from app.domain.exceptions import (
+    BenchmarkJobNotFoundError,
+    InvalidBenchmarkConfigError,
+    OverloadedError,
+)
+from app.domain.inference.generation import GenerationConfig
+from app.domain.models.lifecycle import ModelState
+from app.domain.models.model_spec import ModelSpec
+from tests.fakes.fake_environment_probe import FakeEnvironmentProbe
+from tests.fakes.fake_model_execution import FakeModelExecution
+from tests.fakes.in_memory_benchmark_repository import InMemoryBenchmarkRepository
+
+SPEC = ModelSpec("HuggingFaceTB/SmolLM2-360M-Instruct", "a" * 40)
+CONFIG = GenerationConfig(max_new_tokens=3)
+
+
+def make(load=True, max_retained=20, **fake_kwargs):
+    fake = FakeModelExecution(**fake_kwargs)
+    lifecycle = ModelLifecycleService(fake, SPEC)
+    if load:
+        lifecycle.load()
+    gate = RequestGate(GateConfig(1, 0, 0.5))
+    repo = InMemoryBenchmarkRepository()
+    runner = RunBenchmark(
+        fake, InputLimits(1000, 8), gate, lifecycle, repo, FakeEnvironmentProbe(), SPEC
+    )
+    return BenchmarkJobs(runner, max_retained), fake, lifecycle, gate, repo
+
+
+def wait_for(jobs, job_id, statuses, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        view = jobs.get(job_id)
+        if view.status in statuses:
+            return view
+        time.sleep(0.005)
+    raise AssertionError(f"job stuck in {jobs.get(job_id).status}")
+
+
+def test_job_completes_with_progress_and_a_stored_record():
+    jobs, _, lifecycle, gate, repo = make()
+    view = jobs.start("hello", CONFIG, 1, 3, "j1")
+    assert view.status in ("queued", "running", "completed") and view.total_runs == 3
+    final = wait_for(jobs, view.job_id, {"completed"})
+    assert final.completed_runs == 3 and final.benchmark_id is not None
+    assert repo.get(final.benchmark_id).label == "j1"
+    assert gate.running == 0 and lifecycle.state is ModelState.READY
+
+
+def test_second_start_while_active_is_overloaded_and_starts_no_second_thread():
+    jobs, *_ = make(generate_delay_s=0.05)
+    first = jobs.start("hello", CONFIG, 0, 4, None)
+    before = threading.active_count()
+    with pytest.raises(OverloadedError):
+        jobs.start("hello", CONFIG, 0, 4, None)
+    assert threading.active_count() == before
+    jobs.cancel(first.job_id)
+    wait_for(jobs, first.job_id, {"cancelled", "completed"})
+
+
+def test_cancel_mid_run_stores_a_partial_cancelled_record_and_frees_everything():
+    jobs, _, lifecycle, gate, repo = make(generate_delay_s=0.05)
+    view = jobs.start("hello", CONFIG, 0, 20, None)
+    deadline = time.monotonic() + 3
+    while jobs.get(view.job_id).completed_runs < 2 and time.monotonic() < deadline:
+        time.sleep(0.005)
+    jobs.cancel(view.job_id)
+    final = wait_for(jobs, view.job_id, {"cancelled"})
+    record = repo.get(final.benchmark_id)
+    assert record.status == "cancelled" and 2 <= len(record.observations) < 20
+    assert gate.running == 0 and lifecycle.state is ModelState.READY
+
+
+def test_cancel_is_idempotent_after_completion_and_unknown_ids_are_404():
+    jobs, *_ = make()
+    view = jobs.start("hello", CONFIG, 0, 1, None)
+    done = wait_for(jobs, view.job_id, {"completed"})
+    assert jobs.cancel(view.job_id) == done
+    with pytest.raises(BenchmarkJobNotFoundError):
+        jobs.get("nope")
+    with pytest.raises(BenchmarkJobNotFoundError):
+        jobs.cancel("nope")
+
+
+def test_old_finished_jobs_are_evicted():
+    jobs, *_ = make(max_retained=3)
+    ids = []
+    for _ in range(5):
+        v = jobs.start("hello", CONFIG, 0, 1, None)
+        wait_for(jobs, v.job_id, {"completed"})
+        ids.append(v.job_id)
+    listed = [v.job_id for v in jobs.list()]
+    assert listed == list(reversed(ids[-3:]))
+    with pytest.raises(BenchmarkJobNotFoundError):
+        jobs.get(ids[0])
+
+
+def test_unloaded_model_ends_the_job_failed_without_a_record():
+    jobs, _, _, _, repo = make(load=False)
+    view = jobs.start("hello", CONFIG, 0, 1, None)
+    final = wait_for(jobs, view.job_id, {"failed"})
+    assert final.error_code == "model_not_loaded" and final.benchmark_id is None
+    assert len(repo.list(10, 0)) == 0
+
+
+def test_invalid_requests_fail_before_any_thread_starts():
+    jobs, *_ = make()
+    before = threading.active_count()
+    with pytest.raises(InvalidBenchmarkConfigError):
+        jobs.start("hello", CONFIG, 1, 99, None)
+    with pytest.raises(InvalidBenchmarkConfigError):
+        jobs.start("hello", CONFIG, 1, 3, "=bad")
+    assert threading.active_count() == before
+    assert jobs.list() == []
+
+
+def test_cancel_all_and_wait_idle():
+    jobs, *_ = make(generate_delay_s=0.05)
+    view = jobs.start("hello", CONFIG, 0, 20, None)
+    jobs.cancel_all()
+    assert jobs.wait_idle(3.0)
+    assert jobs.get(view.job_id).status == "cancelled"
+    assert jobs.wait_idle(0.1)  # nothing active

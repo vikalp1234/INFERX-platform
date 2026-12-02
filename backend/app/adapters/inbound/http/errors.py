@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.adapters.inbound.http.request_id import new_request_id
 from app.domain.exceptions import (
+    BenchmarkJobNotFoundError,
     BenchmarkNotFoundError,
     ControlDisabledError,
     InferenceFailedError,
@@ -20,9 +21,12 @@ from app.domain.exceptions import (
     ModelBusyError,
     ModelLoadError,
     ModelLoadingError,
+    ModelLoadTimeoutError,
     ModelNotLoadedError,
+    ModelUnloadTimeoutError,
     OverloadedError,
     PersistenceUnavailableError,
+    RequestCancelledError,
     RunNotFoundError,
 )
 
@@ -66,8 +70,16 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 404, "run_not_found", "run not found"
     if isinstance(exc, BenchmarkNotFoundError):
         return 404, "benchmark_not_found", "benchmark not found"
+    if isinstance(exc, BenchmarkJobNotFoundError):
+        return 404, "benchmark_job_not_found", "benchmark job not found"
     if isinstance(exc, PersistenceUnavailableError):
         return 503, "persistence_unavailable", "run store unavailable"
+    if isinstance(exc, ModelLoadTimeoutError):
+        return 504, "model_load_timeout", "model load timed out"
+    if isinstance(exc, ModelUnloadTimeoutError):
+        return 504, "model_unload_timeout", "model unload timed out"
+    if isinstance(exc, RequestCancelledError):
+        return 499, "request_cancelled", "request cancelled"
     if isinstance(exc, OverloadedError):
         return 429, "overloaded", "server is at capacity"
     if isinstance(exc, InferenceFailedError):

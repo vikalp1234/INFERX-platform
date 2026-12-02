@@ -6,6 +6,7 @@ Prompt text is never stored. See ``LIMITATIONS`` for what this is not.
 """
 
 import logging
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -73,14 +74,15 @@ class RunBenchmark:
         self._clock = clock
         self._id_factory = id_factory
 
-    def execute(
+    def validate(
         self,
         prompt: str,
         config: GenerationConfig,
         warmup_runs: int,
         measured_runs: int,
         label: str | None,
-    ) -> BenchmarkRecord:
+    ) -> None:
+        """Pre-flight checks only; never touches the model."""
         validate_prompt(prompt, self._limits)
         if config.max_new_tokens > self._limits.max_new_tokens:
             raise InvalidGenerationConfigError(
@@ -88,17 +90,40 @@ class RunBenchmark:
             )
         validate_counts(warmup_runs, measured_runs)
         validate_label(label)
-        with self._gate.acquire(), self._lifecycle.inference():
+
+    def execute(
+        self,
+        prompt: str,
+        config: GenerationConfig,
+        warmup_runs: int,
+        measured_runs: int,
+        label: str | None,
+        cancel: threading.Event | None = None,
+        on_progress: Callable[[int, int], None] | None = None,
+    ) -> BenchmarkRecord:
+        """Run the benchmark. A set ``cancel`` event stops it before the next generation and
+        stores the partial record as ``cancelled``."""
+        self.validate(prompt, config, warmup_runs, measured_runs, label)
+        cancelled = False
+        with self._gate.acquire(cancel), self._lifecycle.inference():
             prompt_tokens = self._execution.tokenize(prompt).count
             observations: list[BenchmarkObservation] = []
             error_code: str | None = None
             try:
                 for _ in range(warmup_runs):
+                    if cancel is not None and cancel.is_set():
+                        cancelled = True
+                        break
                     self._execution.generate(prompt, config)
-                for index in range(measured_runs):
+                for index in range(0 if cancelled else measured_runs):
+                    if cancel is not None and cancel.is_set():
+                        cancelled = True
+                        break
                     observations.append(
                         _observation(index, self._execution.generate(prompt, config))
                     )
+                    if on_progress is not None:
+                        on_progress(index + 1, measured_runs)
             except ModelNotLoadedError:
                 raise
             except Exception as exc:
@@ -108,7 +133,7 @@ class RunBenchmark:
                 benchmark_id=self._id_factory(),
                 created_at=self._clock(),
                 label=label,
-                status="failed" if error_code else "completed",
+                status="failed" if error_code else ("cancelled" if cancelled else "completed"),
                 error_code=error_code,
                 model_id=self._spec.model_id,
                 revision=self._spec.revision,
