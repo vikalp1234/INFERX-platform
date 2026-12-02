@@ -87,3 +87,15 @@ def test_job_logs_and_responses_never_contain_prompt_text(caplog):
     assert MARKER not in caplog.text
     assert MARKER not in client.get("/v1/benchmarks/jobs").text
     assert MARKER not in str(final)
+
+
+def test_job_endpoint_accepts_200_runs_and_rejects_201_before_any_thread():
+    import threading
+
+    client, _, _ = make_client(FakeModelExecution(generate_delay_s=0.01))
+    before = threading.active_count()
+    assert_error(start(client, measured_runs=201), 422, "invalid_request")
+    assert threading.active_count() == before
+    job = start(client, measured_runs=200, warmup_runs=0).json()
+    client.post(f"/v1/benchmarks/jobs/{job['job_id']}/cancel")
+    poll(client, job["job_id"], {"cancelled", "completed"})

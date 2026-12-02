@@ -79,6 +79,8 @@ See [user guide](docs/user-guide.md) · [frontend docs](docs/frontend.md) · [ar
 
 ## Documentation
 
+- [Benchmark protocol `inferx-bench-1`](docs/benchmark-protocol.md)
+
 - [Data model](docs/data-model.md) · [Lifecycle and persistence architecture](docs/architecture/v1.0.0-backend-lifecycle-persistence.md) · [Plan A verification](docs/v1.0.0-a-verification.md)
 - [Basic benchmarks architecture](docs/architecture/v1.0.0-basic-benchmarks.md) · [Plan B verification](docs/v1.0.0-b-verification.md)
 - [API reference](docs/api.md) · [v0.3.0 verification](docs/v0.3.0-verification.md) · [v0.3.0 component graph](docs/architecture/v0.3.0-components.md)
