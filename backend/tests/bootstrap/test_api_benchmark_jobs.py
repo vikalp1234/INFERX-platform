@@ -68,7 +68,7 @@ def test_second_start_while_running_is_429_and_errors_use_the_envelope():
     assert_error(start(client), 429, "overloaded")
     assert_error(client.get("/v1/benchmarks/jobs/nope"), 404, "benchmark_job_not_found")
     assert_error(client.post("/v1/benchmarks/jobs/nope/cancel"), 404, "benchmark_job_not_found")
-    assert_error(start(client, measured_runs=99), 422, "invalid_request")
+    assert_error(start(client, measured_runs=201), 422, "invalid_request")
     client.post(f"/v1/benchmarks/jobs/{first['job_id']}/cancel")
     poll(client, first["job_id"], {"cancelled"})
 

@@ -18,13 +18,24 @@ from app.domain.benchmarks.statistics import PercentileResult, outlier_count, pe
 from app.domain.exceptions import InvalidBenchmarkConfigError
 
 MAX_WARMUP_RUNS = 5
-MAX_MEASURED_RUNS = 20
+MAX_MEASURED_RUNS = 200
+PROTOCOL_VERSION = "inferx-bench-1"
 
 LIMITATIONS: tuple[str, ...] = (
     "Basic benchmark: not a benchmark protocol.",
     "No percentiles are reported; summaries are n, min, mean, median and max only.",
     "Single process, sequential runs on one machine.",
     "Timings are adapter-observed (include tokenization, exclude queue wait), not client-observed.",
+)
+
+# Limitations of records that follow the protocol (legacy v1.x records keep LIMITATIONS).
+PROTOCOL_LIMITATIONS: tuple[str, ...] = (
+    "Benchmark protocol inferx-bench-1: see docs/benchmark-protocol.md.",
+    "Percentiles are shown only when there are enough samples (p50 >= 5, p95 >= 20, "
+    "p99 >= 100) and use linear interpolation (type 7).",
+    "Single process, sequential runs on one machine.",
+    "Timings are adapter-observed (include tokenization, exclude queue wait), not client-observed.",
+    "Comparisons report means and distributions, not statistical significance.",
 )
 
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}")
@@ -87,6 +98,9 @@ class BenchmarkRecord:
     environment: Mapping[str, str]
     limitations: tuple[str, ...]
     source: Literal["live"] = "live"
+    protocol_version: str | None = None  # None = legacy v1.x basic benchmark
+    prompt_sha256: str | None = None  # SHA-256 (hex) of the prompt; the text is never stored
+    prompt_chars: int | None = None
 
     @property
     def summaries(self) -> dict[str, MetricSummary]:
