@@ -1,17 +1,20 @@
-"""Basic benchmark value objects (v1.0.0). Not a benchmark protocol; see LIMITATIONS.
+"""Benchmark value objects. Legacy records (v1.x) are "basic benchmarks"; new records follow
+the protocol in docs/benchmark-protocol.md.
 
 A benchmark is a warm-up plus N measured generations of one prompt and configuration.
-Raw observations are preserved. Summaries are n/min/mean/median/max only; no percentiles.
+Raw observations are preserved. Summaries are n/min/mean/median/max plus percentiles that are
+reported only with enough samples (see ``statistics``).
 No prompt text, generated text or token ids are ever held here.
 """
 
 import re
 import statistics
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from app.domain.benchmarks.statistics import PercentileResult, outlier_count, percentile_results
 from app.domain.exceptions import InvalidBenchmarkConfigError
 
 MAX_WARMUP_RUNS = 5
@@ -46,6 +49,10 @@ class MetricSummary:
     mean: float | None
     median: float | None
     max: float | None
+    percentiles: Mapping[str, PercentileResult] = field(
+        default_factory=lambda: percentile_results([])
+    )
+    outliers: int | None = None
 
 
 def summarize(values: Iterable[float | None]) -> MetricSummary:
@@ -58,6 +65,8 @@ def summarize(values: Iterable[float | None]) -> MetricSummary:
         statistics.fmean(present),
         float(statistics.median(present)),
         max(present),
+        percentile_results(present),
+        outlier_count(present),
     )
 
 
