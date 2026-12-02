@@ -274,3 +274,52 @@ describe("background benchmark jobs", () => {
     expect(JSON.stringify(await api.listBenchmarkJobs())).not.toContain(PROMPT_MARKER);
   });
 });
+
+describe("statistics and protocol", () => {
+  // The fake model has identical synthetic timings, so these tests check structure, thresholds and
+  // the protocol fields, not any real distribution.
+  const bench = (measuredRuns: number) => api.runBenchmark({ ...gen(), warmupRuns: 0, measuredRuns, label: null });
+
+  it("loads the model again", async () => {
+    await waitIdle();
+    expect(await api.loadModel()).toMatchObject({ state: "ready" });
+  });
+
+  it("5 runs: p50 present, p95 and p99 insufficient with the right required counts; protocol fields set", async () => {
+    await waitIdle();
+    const r = await bench(5);
+    expect(r.protocolVersion).toBe("inferx-bench-1");
+    expect(r.promptChars).toBe(gen().prompt.length);
+    expect(r.promptSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(r.percentileMethod).toBe("linear interpolation between order statistics (type 7)");
+    const p = r.summaries.ttft_ms.percentiles;
+    expect(p.p50.value).not.toBeNull();
+    expect(p.p95).toMatchObject({ value: null, n: 5, requiredN: 20, reason: "insufficient_samples" });
+    expect(p.p99).toMatchObject({ value: null, n: 5, requiredN: 100, reason: "insufficient_samples" });
+    expect(r.summaries.ttft_ms.outliers).toBeNull();
+    expect(JSON.stringify(r)).not.toContain(PROMPT_MARKER);
+  });
+
+  it("25 runs give a p95 but no p99; 100 runs give a p99", async () => {
+    await waitIdle();
+    const r25 = await bench(25);
+    expect(r25.summaries.total_ms.percentiles.p95.value).not.toBeNull();
+    expect(r25.summaries.total_ms.percentiles.p99.value).toBeNull();
+    expect(r25.summaries.total_ms.outliers).toBe(0);
+    await waitIdle();
+    const r100 = await bench(100);
+    expect(r100.summaries.total_ms.percentiles.p99).toMatchObject({ n: 100, requiredN: 100, reason: null });
+    expect(r100.summaries.total_ms.percentiles.p99.value).not.toBeNull();
+  });
+
+  it("201 runs are rejected with 422 before any job starts; the CSV header is unchanged", async () => {
+    await waitIdle();
+    const before = (await api.listBenchmarkJobs()).length;
+    await expectApiError(api.startBenchmarkJob({ ...gen(), warmupRuns: 0, measuredRuns: 201, label: null }), "invalid_request", 422);
+    await expectApiError(bench(201), "invalid_request", 422);
+    expect((await api.listBenchmarkJobs()).length).toBe(before);
+    const page = await api.listBenchmarks({ limit: 1, offset: 0 });
+    const csv = await api.exportBenchmark(page.items[0]!.benchmarkId, "csv");
+    expect(csv.content.split(/\r?\n/)[0]).toBe("benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms");
+  });
+});
