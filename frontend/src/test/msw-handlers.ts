@@ -42,7 +42,17 @@ export const tokenizeBody = {
   ],
 };
 
-const summary = (n: number, v: number | null) => ({ n, min: v, mean: v, median: v, max: v });
+const pct = (n: number, v: number | null, need: number) =>
+  n >= need && v !== null ? { value: v, n, required_n: need, reason: null } : { value: null, n, required_n: need, reason: "insufficient_samples" };
+const summary = (n: number, v: number | null) => ({
+  n,
+  min: v,
+  mean: v,
+  median: v,
+  max: v,
+  percentiles: { p50: pct(n, v, 5), p95: pct(n, v, 20), p99: pct(n, v, 100) },
+  outliers: null,
+});
 
 export const benchmarkBody = {
   benchmark_id: "bench-1",
@@ -67,8 +77,12 @@ export const benchmarkBody = {
     total_ms: summary(2, 165.1),
   },
   environment: { python: "3.12.16", device: "cpu" },
-  limitations: ["Basic benchmark: not a benchmark protocol."],
+  limitations: ["Benchmark protocol inferx-bench-1: see docs/benchmark-protocol.md."],
   source: "live",
+  protocol_version: "inferx-bench-1",
+  prompt_sha256: "a".repeat(64),
+  prompt_chars: 24,
+  percentile_method: "linear interpolation between order statistics (type 7)",
 };
 
 export const comparisonBody = {

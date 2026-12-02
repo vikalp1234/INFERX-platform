@@ -16,12 +16,22 @@ export interface BenchmarkObservation {
   tokenOffsetsNs: number[];
 }
 
+export interface PercentileResult {
+  value: number | null;
+  n: number;
+  requiredN: number;
+  reason: "insufficient_samples" | null;
+}
+
 export interface MetricSummary {
   n: number;
   min: number | null;
   mean: number | null;
   median: number | null;
   max: number | null;
+  percentiles: { p50: PercentileResult; p95: PercentileResult; p99: PercentileResult };
+  /** Count outside 1.5 x IQR (reported, never removed); null below 8 samples. */
+  outliers: number | null;
 }
 
 export type BenchmarkMetricKey = "ttft_ms" | "tpot_ms" | "decode_tps" | "total_ms";
@@ -43,6 +53,11 @@ export interface BenchmarkRecord {
   environment: Record<string, string>;
   limitations: string[];
   source: "live" | "demo";
+  /** null = legacy v1.x basic benchmark (no protocol). */
+  protocolVersion: string | null;
+  promptSha256: string | null;
+  promptChars: number | null;
+  percentileMethod: string;
 }
 
 export interface MetricComparison {
@@ -76,7 +91,7 @@ export interface ExportedFile {
 export const BENCHMARK_METRICS: readonly BenchmarkMetricKey[] = ["ttft_ms", "tpot_ms", "decode_tps", "total_ms"];
 
 export const MAX_WARMUP_RUNS = 5;
-export const MAX_MEASURED_RUNS = 20;
+export const MAX_MEASURED_RUNS = 200;
 /** Same pattern the server enforces for labels. */
 export const LABEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 

@@ -5,11 +5,12 @@ import { axe } from "vitest-axe";
 import { DemoInferxApi } from "../../adapters/demo/demo-inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { BenchmarkJob, BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary } from "../../domain/benchmark";
+import { percentileResults } from "../../domain/statistics";
 import { makeApi } from "../../test/fake-api";
 import { renderApp } from "../../test/render-app";
 
 const evil = "<img src=x onerror=alert(1)>";
-const sum = (n: number, v: number | null): MetricSummary => ({ n, min: v, mean: v, median: v, max: v });
+const sum = (n: number, v: number | null): MetricSummary => ({ n, min: v, mean: v, median: v, max: v, percentiles: percentileResults(v === null ? [] : Array<number>(n).fill(v)), outliers: null });
 const obs = (index: number, ttft: number | null = 70): BenchmarkObservation => ({ index, outputTokens: 8, ttftMs: ttft, tpotMs: 25, decodeTps: 40, totalMs: 250, tokenOffsetsNs: [1, 2] });
 
 function rec(id: string, over: Partial<BenchmarkRecord> = {}): BenchmarkRecord {
@@ -30,6 +31,10 @@ function rec(id: string, over: Partial<BenchmarkRecord> = {}): BenchmarkRecord {
     environment: { device: "cpu" },
     limitations: ["Basic benchmark: not a benchmark protocol; no percentiles."],
     source: "live",
+    protocolVersion: "inferx-bench-1",
+    promptSha256: "a".repeat(64),
+    promptChars: 24,
+    percentileMethod: "linear interpolation between order statistics (type 7)",
     ...over,
   };
 }

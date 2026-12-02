@@ -25,6 +25,8 @@ function comparisonWarnings(a: BenchmarkRecord, b: BenchmarkRecord): string[] {
     [a.modelId !== b.modelId, "model differs between the two benchmarks"],
     [a.revision !== b.revision, "model revision differs between the two benchmarks"],
     [a.promptTokens !== b.promptTokens, "prompt token counts differ"],
+    [a.protocolVersion !== b.protocolVersion, "protocol version differs between the two benchmarks"],
+    [a.promptSha256 !== null && b.promptSha256 !== null && a.promptSha256 !== b.promptSha256, "prompt differs between the two benchmarks (hash)"],
     [JSON.stringify(a.config) !== JSON.stringify(b.config), "generation config differs"],
     [JSON.stringify(a.environment) !== JSON.stringify(b.environment), "environment differs"],
     [a.measuredRuns !== b.measuredRuns, "requested measured run counts differ"],
