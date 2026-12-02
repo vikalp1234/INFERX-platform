@@ -57,7 +57,7 @@ Tooling notes (decisions): TypeScript is pinned to `~6.0.3` because `typescript-
 
 ```text
 frontend/src/
-  domain/          pure types and formatting (Metric, Provenance, ModelStatus, RunSummary, ApiError, APPROVED_MODEL)
+  domain/          pure types, formatting and statistics.ts (percentiles; same rules and golden vectors as the backend) (Metric, Provenance, ModelStatus, RunSummary, ApiError, APPROVED_MODEL)
   application/     InferxApi port, ApiProvider/useApi, query hooks (useModelStatus polls every 2 s while visible, useRuns, useRun), benchmark-queries (useBenchmarkJob: start, poll, cancel, re-adopt a running job), useGeneration (streaming lifecycle), LastRunProvider (in memory)
   adapters/http/   HttpInferxApi: snake_case DTOs -> domain types, error envelope parsing, sse.ts (chunk-safe SSE parser)
   adapters/demo/   DemoInferxApi + synthetic fixtures (provenance "demo")
