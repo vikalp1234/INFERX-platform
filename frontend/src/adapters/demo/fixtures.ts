@@ -4,12 +4,15 @@
  * tested without a backend, and it is always displayed with a demo label.
  */
 import type { Metric } from "../../domain/provenance";
+import { PERCENTILE_METHOD, outlierCount, percentileResults } from "../../domain/statistics";
 import type { BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary } from "../../domain/benchmark";
 import type { RunSummary } from "../../domain/run";
 
 export const DEMO_DATA_NOTICE = "Synthetic sample data for illustration; not measurements.";
 
 const demo = (value: number | null): Metric => ({ value, provenance: "demo" });
+/** Not a real hash: demo records carry a placeholder identity. */
+const DEMO_PROMPT_HASH = "de".repeat(32);
 const T0 = Date.UTC(2026, 10, 1, 9, 0, 0);
 
 function run(i: number, overrides: Partial<RunSummary> = {}): RunSummary {
@@ -61,10 +64,11 @@ export function demoOffsetsNs(r: RunSummary): number[] {
 
 function summarize(values: (number | null)[]): MetricSummary {
   const v = values.filter((x): x is number => x !== null).sort((a, b) => a - b);
-  if (v.length === 0) return { n: 0, min: null, mean: null, median: null, max: null };
+  const percentiles = percentileResults(values);
+  if (v.length === 0) return { n: 0, min: null, mean: null, median: null, max: null, percentiles, outliers: null };
   const mid = Math.floor(v.length / 2);
   const median = v.length % 2 ? v[mid]! : (v[mid - 1]! + v[mid]!) / 2;
-  return { n: v.length, min: v[0]!, mean: v.reduce((a, b) => a + b, 0) / v.length, median, max: v[v.length - 1]! };
+  return { n: v.length, min: v[0]!, mean: v.reduce((a, b) => a + b, 0) / v.length, median, max: v[v.length - 1]!, percentiles, outliers: outlierCount(values) };
 }
 
 function obs(index: number, ttft: number, tpot: number, tokens = 16): BenchmarkObservation {
@@ -102,10 +106,28 @@ function bench(id: string, hoursAfter: number, observations: BenchmarkObservatio
     observations,
     summaries: Object.fromEntries(keys.map(([k, f]) => [k, summarize(observations.map(f))])) as Record<BenchmarkMetricKey, MetricSummary>,
     environment: { device: "demo", note: "synthetic" },
-    limitations: ["DEMO DATA: invented for illustration; not measurements.", "Basic benchmark: not a benchmark protocol; no percentiles."],
+    limitations: ["DEMO DATA: invented for illustration; not measurements.", "Benchmark protocol inferx-bench-1: see docs/benchmark-protocol.md."],
     source: "demo",
+    protocolVersion: "inferx-bench-1",
+    promptSha256: DEMO_PROMPT_HASH,
+    promptChars: 24,
+    percentileMethod: PERCENTILE_METHOD,
     ...over,
   };
+}
+
+/** Deterministic pseudo-random observations (a small linear congruential generator) so the demo
+ * can show a p99. Invented values, labelled demo everywhere they are displayed. */
+function syntheticObservations(count: number): BenchmarkObservation[] {
+  let seed = 12345;
+  const next = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  return Array.from({ length: count }, (_, i) => {
+    const spike = i % 37 === 36 ? 25 : 0; // a few slow runs, so outliers exist
+    return obs(i, 60 + next() * 8 + spike, 24 + next() * 3);
+  });
 }
 
 export const DEMO_BENCHMARKS: BenchmarkRecord[] = [
@@ -117,7 +139,13 @@ export const DEMO_BENCHMARKS: BenchmarkRecord[] = [
     errorCode: "inference_failed",
     measuredRuns: 3,
     config: { max_new_tokens: 32, temperature: 0 },
+    protocolVersion: null,
+    promptSha256: null,
+    promptChars: null,
+    percentileMethod: PERCENTILE_METHOD,
+    limitations: ["DEMO DATA: invented for illustration; not measurements.", "Basic benchmark: not a benchmark protocol."],
   }),
+  bench("demo-bench-4", 23, syntheticObservations(120), { label: "demo 120 runs" }),
 ];
 
 export const DEMO_STREAM_TEXT = "Synthetic sample text for illustration.";

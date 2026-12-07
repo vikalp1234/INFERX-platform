@@ -57,7 +57,7 @@ def test_list_get_delete_and_404_envelope():
     "payload",
     [
         {"measured_runs": 0},
-        {"measured_runs": 21},
+        {"measured_runs": 201},
         {"warmup_runs": -1},
         {"warmup_runs": 6},
         {"label": "=bad"},
@@ -185,3 +185,99 @@ def test_benchmarks_persist_across_app_restart(tmp_path):
     second, _, _ = make_client(database_url=db)
     with second:
         assert second.get(f"/v1/benchmarks/{bid}").json()["status"] == "completed"
+
+
+METHOD = "linear interpolation between order statistics (type 7)"
+
+
+def test_five_runs_give_p50_and_insufficient_samples_for_p95_and_p99():
+    client, _, _ = make_client()
+    with client:
+        body = post(client, measured_runs=5, prompt=MARKER).json()
+    ttft = body["summaries"]["ttft_ms"]
+    assert body["percentile_method"] == METHOD
+    assert body["protocol_version"] == "inferx-bench-1" and body["prompt_chars"] == len(MARKER)
+    assert len(body["prompt_sha256"]) == 64
+    p = ttft["percentiles"]
+    assert p["p50"] == {"value": 1.0, "n": 5, "required_n": 5, "reason": None}
+    assert p["p95"] == {"value": None, "n": 5, "required_n": 20, "reason": "insufficient_samples"}
+    assert p["p99"]["value"] is None and p["p99"]["required_n"] == 100
+    assert ttft["outliers"] is None  # fewer than 8 samples
+    # one-token style null metrics: TPOT has values for the 3-token fake, so check n is reported
+    assert body["summaries"]["tpot_ms"]["percentiles"]["p50"]["n"] == 5
+    assert MARKER not in str(body)
+
+
+def test_25_runs_give_p95_and_100_runs_give_p99():
+    client, _, _ = make_client()
+    with client:
+        r25 = post(client, measured_runs=25).json()["summaries"]["total_ms"]
+        r100 = post(client, measured_runs=100).json()["summaries"]["total_ms"]
+    assert r25["percentiles"]["p95"]["value"] == 4.0 and r25["percentiles"]["p99"]["value"] is None
+    assert r25["outliers"] == 0
+    assert all(r100["percentiles"][k]["value"] == 4.0 for k in ("p50", "p95", "p99"))
+
+
+def test_legacy_record_loads_with_null_protocol_fields_and_still_has_percentiles():
+    from datetime import UTC, datetime
+
+    from app.domain.benchmarks.benchmark import LIMITATIONS, BenchmarkObservation, BenchmarkRecord
+    from tests.fakes.in_memory_benchmark_repository import InMemoryBenchmarkRepository
+
+    repo = InMemoryBenchmarkRepository()
+    repo.add(
+        BenchmarkRecord(
+            "old",
+            datetime(2026, 11, 29, tzinfo=UTC),
+            None,
+            "completed",
+            None,
+            "m",
+            "r",
+            3,
+            {"max_new_tokens": 3},
+            1,
+            6,
+            tuple(BenchmarkObservation(i, 3, 1.0, 1.0, 1.0, 4.0, (1, 2, 3)) for i in range(6)),
+            {"python": "3"},
+            LIMITATIONS,
+        )  # fmt: skip
+    )
+    client, _, _ = make_client(repo=repo)
+    with client:
+        body = client.get("/v1/benchmarks/old").json()
+        export = client.get("/v1/benchmarks/old/export", params={"format": "json"}).json()
+    assert (body["protocol_version"], body["prompt_sha256"], body["prompt_chars"]) == (
+        None,
+        None,
+        None,
+    )
+    assert body["summaries"]["ttft_ms"]["percentiles"]["p50"]["value"] == 1.0
+    assert export["protocol_version"] is None and export["percentile_method"] == METHOD
+
+
+def test_json_export_has_the_new_fields_and_csv_is_unchanged():
+    client, _, _ = make_client()
+    with client:
+        bid = post(client, measured_runs=5).json()["benchmark_id"]
+        doc = client.get(f"/v1/benchmarks/{bid}/export", params={"format": "json"}).json()
+        csv_text = client.get(f"/v1/benchmarks/{bid}/export", params={"format": "csv"}).text
+    assert doc["protocol_version"] == "inferx-bench-1" and doc["percentile_method"] == METHOD
+    assert doc["summaries"]["ttft_ms"]["percentiles"]["p50"]["value"] == 1.0
+    assert csv_text.splitlines()[0] == (
+        "benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms"
+    )
+
+
+def test_201_runs_is_422_and_200_is_accepted():
+    client, _, _ = make_client()
+    with client:
+        assert_error(post(client, measured_runs=201), 422, "invalid_request")
+        assert post(client, measured_runs=200, warmup_runs=0).status_code == 200
+
+
+def test_prompt_marker_never_appears_in_logs(caplog):
+    client, _, _ = make_client()
+    with caplog.at_level("DEBUG"), client:
+        post(client, prompt=MARKER)
+    assert MARKER not in caplog.text

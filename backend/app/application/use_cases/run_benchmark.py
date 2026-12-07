@@ -2,9 +2,11 @@
 
 Synchronous. One gate slot and the model's BUSY state are held for the whole run, so the
 model cannot be unloaded mid-benchmark and a second benchmark queues or is rejected.
-Prompt text is never stored. See ``LIMITATIONS`` for what this is not.
+Prompt text is never stored (only its SHA-256 and length). See ``PROTOCOL_LIMITATIONS`` and
+docs/benchmark-protocol.md for what this is not.
 """
 
+import hashlib
 import logging
 import threading
 import uuid
@@ -19,7 +21,8 @@ from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.use_cases.validation import validate_prompt
 from app.domain.benchmarks.benchmark import (
-    LIMITATIONS,
+    PROTOCOL_LIMITATIONS,
+    PROTOCOL_VERSION,
     BenchmarkObservation,
     BenchmarkRecord,
     validate_counts,
@@ -143,7 +146,10 @@ class RunBenchmark:
                 measured_runs=measured_runs,
                 observations=tuple(observations),
                 environment=dict(self._probe.snapshot()),
-                limitations=LIMITATIONS,
+                limitations=PROTOCOL_LIMITATIONS,
+                protocol_version=PROTOCOL_VERSION,
+                prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
+                prompt_chars=len(prompt),
             )
         self._repository.add(record)
         return record

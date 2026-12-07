@@ -21,3 +21,15 @@ export function deltaText(c: MetricComparison): string {
   const percent = c.deltaPercent === null || !Number.isFinite(c.deltaPercent) ? "n/a" : `${c.deltaPercent > 0 ? "+" : ""}${c.deltaPercent.toFixed(1)}%`;
   return `${sign}${num(c.delta)} ${metricUnit(c.metric)} (${percent})`;
 }
+
+/** "p50 70.2 · p95 n/a (insufficient samples: 12 of 20 needed) · p99 … ms". An insufficient
+ * percentile is never rendered as a number. */
+export function formatPercentiles(s: MetricSummary, unit: string): string {
+  const parts = (["p50", "p95", "p99"] as const).map((key) => {
+    const r = s.percentiles[key];
+    if (r.value !== null && Number.isFinite(r.value)) return `${key} ${num(r.value)}`;
+    if (r.reason === "insufficient_samples") return `${key} n/a (insufficient samples: ${r.n} of ${r.requiredN} needed)`;
+    return `${key} n/a`;
+  });
+  return `${parts.join(" · ")} ${unit}`;
+}

@@ -72,7 +72,7 @@ export function BenchmarkPage() {
             <table aria-label="Benchmark history" className="w-full text-left text-sm">
               <thead>
                 <tr>
-                  {["Time", "Label", "Status", "Runs", "Model", "TTFT mean", ""].map((h, i) => (
+                  {["Time", "Label", "Protocol", "Status", "Runs", "Model", "TTFT mean", ""].map((h, i) => (
                     <th key={`${h}-${i}`} scope="col" className="px-2 py-1">
                       {h || <span className="sr-only">Actions</span>}
                     </th>
@@ -84,6 +84,7 @@ export function BenchmarkPage() {
                   <tr key={r.benchmarkId} className="border-t" style={{ borderColor: "var(--border)" }}>
                     <td className="px-2 py-1 whitespace-nowrap">{formatDateTime(r.createdAt)}</td>
                     <td className="px-2 py-1">{r.label ?? "—"}</td>
+                    <td className="px-2 py-1 break-all">{r.protocolVersion ?? "legacy"}</td>
                     <td className="px-2 py-1">{r.status}</td>
                     <td className="px-2 py-1">
                       {r.observations.length} / {r.measuredRuns}

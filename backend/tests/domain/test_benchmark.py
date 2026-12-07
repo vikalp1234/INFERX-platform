@@ -50,13 +50,13 @@ def test_summarize_median_even_count():
     assert summarize([1, 2, 3, 4]).median == 2.5
 
 
-@pytest.mark.parametrize("warmup,measured", [(-1, 1), (6, 1), (0, 0), (0, 21)])
+@pytest.mark.parametrize("warmup,measured", [(-1, 1), (6, 1), (0, 0), (0, 201)])
 def test_validate_counts_rejects_out_of_bounds(warmup, measured):
     with pytest.raises(InvalidBenchmarkConfigError):
         validate_counts(warmup, measured)
 
 
-@pytest.mark.parametrize("warmup,measured", [(0, 1), (5, 20)])
+@pytest.mark.parametrize("warmup,measured", [(0, 1), (5, 20), (1, 200)])
 def test_validate_counts_accepts_bounds(warmup, measured):
     validate_counts(warmup, measured)
 
@@ -81,3 +81,23 @@ def test_record_summaries_cover_four_metrics():
 def test_limitations_state_no_percentiles_and_not_protocol():
     text = " ".join(LIMITATIONS).lower()
     assert "percentile" in text and "not a benchmark protocol" in text and LIMITATIONS
+
+
+def test_protocol_constants():
+    from app.domain.benchmarks.benchmark import PROTOCOL_LIMITATIONS, PROTOCOL_VERSION
+
+    assert PROTOCOL_VERSION == "inferx-bench-1"
+    assert PROTOCOL_LIMITATIONS == (
+        "Benchmark protocol inferx-bench-1: see docs/benchmark-protocol.md.",
+        "Percentiles are shown only when there are enough samples (p50 >= 5, p95 >= 20, "
+        "p99 >= 100) and use linear interpolation (type 7).",
+        "Single process, sequential runs on one machine.",
+        "Timings are adapter-observed (include tokenization, exclude queue wait), not "
+        "client-observed.",
+        "Comparisons report means and distributions, not statistical significance.",
+    )
+
+
+def test_record_protocol_fields_default_to_legacy_none():
+    r = record([obs(0)])
+    assert (r.protocol_version, r.prompt_sha256, r.prompt_chars) == (None, None, None)

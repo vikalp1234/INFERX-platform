@@ -66,6 +66,7 @@ export function BenchmarkForm({ running, progress, elapsedSeconds, onCancel, dis
           {prompt.length} / {MAX_PROMPT_CHARS}. The prompt is sent to the server for this run only and is not stored.
         </span>
       </div>
+      <p className="m-0 text-xs">Percentiles need enough samples: p95 needs ≥ 20 runs, p99 needs ≥ 100 (protocol inferx-bench-1).</p>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <Field label="Max new tokens" value={maxNew} onChange={setMaxNew} hint="1–256" />
         <Field label="Temperature" value={temperature} onChange={setTemperature} hint="0 = greedy" />
@@ -74,7 +75,7 @@ export function BenchmarkForm({ running, progress, elapsedSeconds, onCancel, dis
         <Field label="Repetition penalty" value={penalty} onChange={setPenalty} />
         <Field label="Seed" value={seed} onChange={setSeed} hint="blank = random" />
         <Field label="Warm-up runs" value={warmup} onChange={setWarmup} hint="0–5, discarded" />
-        <Field label="Measured runs" value={measured} onChange={setMeasured} hint="1–20" />
+        <Field label="Measured runs" value={measured} onChange={setMeasured} hint="1–200" />
         <Field label="Label (optional)" value={label} onChange={setLabel} hint="letters, digits, space . _ -" />
       </div>
       {problems.length > 0 ? (

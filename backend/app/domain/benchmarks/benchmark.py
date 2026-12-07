@@ -1,27 +1,41 @@
-"""Basic benchmark value objects (v1.0.0). Not a benchmark protocol; see LIMITATIONS.
+"""Benchmark value objects. Legacy records (v1.x) are "basic benchmarks"; new records follow
+the protocol in docs/benchmark-protocol.md.
 
 A benchmark is a warm-up plus N measured generations of one prompt and configuration.
-Raw observations are preserved. Summaries are n/min/mean/median/max only; no percentiles.
+Raw observations are preserved. Summaries are n/min/mean/median/max plus percentiles that are
+reported only with enough samples (see ``statistics``).
 No prompt text, generated text or token ids are ever held here.
 """
 
 import re
 import statistics
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from app.domain.benchmarks.statistics import PercentileResult, outlier_count, percentile_results
 from app.domain.exceptions import InvalidBenchmarkConfigError
 
 MAX_WARMUP_RUNS = 5
-MAX_MEASURED_RUNS = 20
+MAX_MEASURED_RUNS = 200
+PROTOCOL_VERSION = "inferx-bench-1"
 
 LIMITATIONS: tuple[str, ...] = (
     "Basic benchmark: not a benchmark protocol.",
     "No percentiles are reported; summaries are n, min, mean, median and max only.",
     "Single process, sequential runs on one machine.",
     "Timings are adapter-observed (include tokenization, exclude queue wait), not client-observed.",
+)
+
+# Limitations of records that follow the protocol (legacy v1.x records keep LIMITATIONS).
+PROTOCOL_LIMITATIONS: tuple[str, ...] = (
+    "Benchmark protocol inferx-bench-1: see docs/benchmark-protocol.md.",
+    "Percentiles are shown only when there are enough samples (p50 >= 5, p95 >= 20, "
+    "p99 >= 100) and use linear interpolation (type 7).",
+    "Single process, sequential runs on one machine.",
+    "Timings are adapter-observed (include tokenization, exclude queue wait), not client-observed.",
+    "Comparisons report means and distributions, not statistical significance.",
 )
 
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}")
@@ -46,6 +60,10 @@ class MetricSummary:
     mean: float | None
     median: float | None
     max: float | None
+    percentiles: Mapping[str, PercentileResult] = field(
+        default_factory=lambda: percentile_results([])
+    )
+    outliers: int | None = None
 
 
 def summarize(values: Iterable[float | None]) -> MetricSummary:
@@ -58,6 +76,8 @@ def summarize(values: Iterable[float | None]) -> MetricSummary:
         statistics.fmean(present),
         float(statistics.median(present)),
         max(present),
+        percentile_results(present),
+        outlier_count(present),
     )
 
 
@@ -78,6 +98,9 @@ class BenchmarkRecord:
     environment: Mapping[str, str]
     limitations: tuple[str, ...]
     source: Literal["live"] = "live"
+    protocol_version: str | None = None  # None = legacy v1.x basic benchmark
+    prompt_sha256: str | None = None  # SHA-256 (hex) of the prompt; the text is never stored
+    prompt_chars: int | None = None
 
     @property
     def summaries(self) -> dict[str, MetricSummary]:

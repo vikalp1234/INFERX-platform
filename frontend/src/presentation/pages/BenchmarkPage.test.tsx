@@ -5,11 +5,12 @@ import { axe } from "vitest-axe";
 import { DemoInferxApi } from "../../adapters/demo/demo-inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { BenchmarkJob, BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary } from "../../domain/benchmark";
+import { percentileResults } from "../../domain/statistics";
 import { makeApi } from "../../test/fake-api";
 import { renderApp } from "../../test/render-app";
 
 const evil = "<img src=x onerror=alert(1)>";
-const sum = (n: number, v: number | null): MetricSummary => ({ n, min: v, mean: v, median: v, max: v });
+const sum = (n: number, v: number | null): MetricSummary => ({ n, min: v, mean: v, median: v, max: v, percentiles: percentileResults(v === null ? [] : Array<number>(n).fill(v)), outliers: null });
 const obs = (index: number, ttft: number | null = 70): BenchmarkObservation => ({ index, outputTokens: 8, ttftMs: ttft, tpotMs: 25, decodeTps: 40, totalMs: 250, tokenOffsetsNs: [1, 2] });
 
 function rec(id: string, over: Partial<BenchmarkRecord> = {}): BenchmarkRecord {
@@ -30,6 +31,10 @@ function rec(id: string, over: Partial<BenchmarkRecord> = {}): BenchmarkRecord {
     environment: { device: "cpu" },
     limitations: ["Basic benchmark: not a benchmark protocol; no percentiles."],
     source: "live",
+    protocolVersion: "inferx-bench-1",
+    promptSha256: "a".repeat(64),
+    promptChars: 24,
+    percentileMethod: "linear interpolation between order statistics (type 7)",
     ...over,
   };
 }
@@ -240,15 +245,14 @@ describe("History, detail and comparison", () => {
     expect(within(detail).getByRole("table", { name: /observations/i })).toBeInTheDocument();
     expect(within(detail).getByText(/not a benchmark protocol; no percentiles/)).toBeInTheDocument();
   });
-  it("summaries always include n and no percentile labels exist outside limitations", async () => {
+  it("summaries always include n, and a percentile line only ever shows a value when the samples suffice", async () => {
     const user = userEvent.setup();
     renderApp(benchApi([rec("a")]).api, "/benchmarks");
     await user.click(await screen.findByRole("button", { name: /View label-a/ }));
     const detail = await screen.findByRole("region", { name: "Benchmark details" });
     expect(within(detail).getAllByText(/n=3 · min 70\.0 · mean 70\.0 · median 70\.0 · max 70\.0 ms/).length).toBeGreaterThan(0);
-    const limitations = within(detail).getByRole("list", { name: "Limitations" });
-    for (const el of screen.queryAllByText(/percentile/i)) expect(limitations.contains(el)).toBe(true);
-    expect(screen.queryByText(/\bp50\b|\bp95\b|\bp99\b/i)).not.toBeInTheDocument();
+    // 3 samples: every percentile is "n/a (insufficient samples ...)", none shows a number
+    for (const el of within(detail).getAllByText(/^p50 /)) expect(el.textContent).not.toMatch(/p(50|95|99) \d/);
   });
   it("gives the observations chart a table alternative and hides the chart from assistive tech", async () => {
     const user = userEvent.setup();
@@ -281,6 +285,95 @@ describe("History, detail and comparison", () => {
     expect(view).not.toHaveTextContent(/NaN|Infinity/);
     expect(view).toHaveTextContent("n/a");
     expect(view.textContent).not.toMatch(/significant|faster|slower/i);
+  });
+});
+
+describe("Protocol, prompt identity and percentiles", () => {
+  const view = async (records: BenchmarkRecord[], name: RegExp, extra = {}) => {
+    const user = userEvent.setup();
+    const utils = renderApp(benchApi(records, extra).api, "/benchmarks");
+    await user.click(await screen.findByRole("button", { name }));
+    const detail = await screen.findByRole("region", { name: "Benchmark details" });
+    return { user, detail, ...utils };
+  };
+  it("shows the protocol, the prompt hash as text and insufficient samples for 3 runs (never a p95 number)", async () => {
+    const { detail } = await view([rec("a")], /View label-a/);
+    expect(detail).toHaveTextContent("Protocol: inferx-bench-1");
+    expect(detail).toHaveTextContent(`SHA-256 ${"a".repeat(64)} (24 characters)`);
+    expect(within(detail).getAllByText(/p50 n\/a \(insufficient samples: 3 of 5 needed\)/)).toHaveLength(4);
+    expect(within(detail).getAllByText(/p95 n\/a \(insufficient samples: 3 of 20 needed\)/)).toHaveLength(4);
+    expect(detail.textContent).not.toMatch(/p95 \d/);
+    expect(detail).toHaveTextContent("Outliers (1.5×IQR, not removed): n/a (needs ≥ 8 samples)");
+    expect(detail).toHaveTextContent("linear interpolation between order statistics (type 7)");
+  });
+  it("shows p50, p95 and p99 values for a 120-run record, with the method note", async () => {
+    const user = userEvent.setup();
+    renderApp(new DemoInferxApi(), "/benchmarks");
+    await user.click(await screen.findByRole("button", { name: /View demo 120 runs/ }));
+    const detail = await screen.findByRole("region", { name: "Benchmark details" });
+    expect(within(detail).getAllByText(/p50 \d+\.\d · p95 \d+\.\d · p99 \d+\.\d/).length).toBeGreaterThanOrEqual(4);
+    expect(detail.textContent).not.toMatch(/insufficient samples/);
+    expect(detail).toHaveTextContent(/Outliers \(1\.5×IQR, not removed\): \d+/);
+    expect(within(detail).getAllByText("demo").length).toBeGreaterThan(0);
+  });
+  it("labels a legacy record as legacy and the prompt identity as not recorded", async () => {
+    const legacy = rec("old", { protocolVersion: null, promptSha256: null, promptChars: null, percentileMethod: "" });
+    const { detail } = await view([legacy], /View label-old/);
+    expect(detail).toHaveTextContent("Protocol: legacy basic benchmark (no protocol version)");
+    expect(detail).toHaveTextContent("Prompt identity: not recorded");
+    expect(within(detail).getAllByText(/insufficient samples/).length).toBeGreaterThan(0);
+  });
+  it("renders hostile protocol and hash strings as text", async () => {
+    const evilRec = rec("evil", { protocolVersion: evil, promptSha256: evil });
+    const { detail, container } = await view([evilRec], /View label-evil/);
+    expect(container.querySelector("img")).toBeNull();
+    expect(detail).toHaveTextContent(evil);
+  });
+  it("shows the protocol version in the history table", async () => {
+    renderApp(benchApi([rec("a"), rec("old", { protocolVersion: null })]).api, "/benchmarks");
+    const table = await screen.findByRole("table", { name: "Benchmark history" });
+    expect(within(table).getByText("inferx-bench-1")).toBeInTheDocument();
+    expect(within(table).getByText("legacy")).toBeInTheDocument();
+  });
+  it("accepts 200 measured runs and rejects 201 with the 1 to 200 message; the form states the percentile needs", async () => {
+    const user = userEvent.setup();
+    const { api } = benchApi([]);
+    renderApp(api, "/benchmarks");
+    await fill(user);
+    expect(screen.getByText("1–200")).toBeInTheDocument();
+    expect(screen.getByText(/p95 needs ≥ 20 runs, p99 needs ≥ 100/)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Measured runs"));
+    await user.type(screen.getByLabelText("Measured runs"), "201");
+    await user.click(runButton());
+    expect(await screen.findByText(/integer from 1 to 200/)).toBeInTheDocument();
+    expect(api.startBenchmarkJob).not.toHaveBeenCalled();
+  });
+  it("compare shows the protocol-differs warning above the table and never uses significance language", async () => {
+    const user = userEvent.setup();
+    const compareBenchmarks = vi.fn((a: string, b: string) =>
+      Promise.resolve({ a, b, metrics: [{ metric: "ttft_ms" as const, nA: 3, nB: 3, meanA: 70, meanB: 72, delta: 2, deltaPercent: 2.9 }], warnings: ["protocol version differs between the two benchmarks"] }),
+    );
+    renderApp(benchApi([rec("a"), rec("old", { protocolVersion: null })], { compareBenchmarks }).api, "/benchmarks");
+    await screen.findByRole("table", { name: "Benchmark history" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Compare A" }), "a");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Compare B" }), "old");
+    const view2 = await screen.findByRole("region", { name: "Comparison" });
+    const warnings = within(view2).getByRole("list", { name: "Comparability warnings" });
+    expect(warnings).toHaveTextContent("protocol version differs between the two benchmarks");
+    expect(warnings.compareDocumentPosition(within(view2).getByRole("table")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/significant|faster|slower/i);
+  });
+  it("has no axe violations for insufficient and sufficient states", async () => {
+    const { container, user } = await view([rec("a")], /View label-a/);
+    expect(await axe(container)).toHaveNoViolations();
+    void user;
+  });
+  it("has no axe violations for the 120-run demo record", async () => {
+    const user = userEvent.setup();
+    const { container } = renderApp(new DemoInferxApi(), "/benchmarks");
+    await user.click(await screen.findByRole("button", { name: /View demo 120 runs/ }));
+    await screen.findByRole("region", { name: "Benchmark details" });
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 

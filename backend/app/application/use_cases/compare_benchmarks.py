@@ -42,6 +42,16 @@ def _warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ...]:
         (a.measured_runs != b.measured_runs, "requested measured run counts differ"),
         (a.status == "failed", "benchmark A failed part-way; its observations are incomplete"),
         (b.status == "failed", "benchmark B failed part-way; its observations are incomplete"),
+        (
+            a.protocol_version != b.protocol_version,
+            "protocol version differs between the two benchmarks",
+        ),
+        (
+            a.prompt_sha256 is not None
+            and b.prompt_sha256 is not None
+            and a.prompt_sha256 != b.prompt_sha256,
+            "prompt differs between the two benchmarks (hash)",
+        ),
         (a.status == "cancelled", "benchmark A was cancelled; its observations are incomplete"),
         (b.status == "cancelled", "benchmark B was cancelled; its observations are incomplete"),
     )

@@ -10,6 +10,7 @@ import io
 
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.domain.benchmarks.benchmark import BenchmarkRecord
+from app.domain.benchmarks.statistics import PERCENTILE_METHOD
 from app.domain.exceptions import BenchmarkNotFoundError
 
 CSV_COLUMNS = (
@@ -50,6 +51,7 @@ class ExportBenchmark:
             for o in record.observations
         ]
         doc["summaries"] = {k: dataclasses.asdict(v) for k, v in record.summaries.items()}
+        doc["percentile_method"] = PERCENTILE_METHOD
         return doc
 
     def _get(self, benchmark_id: str) -> BenchmarkRecord:

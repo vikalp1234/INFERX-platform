@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 _FIELDS = (
     "benchmark_id created_at label status error_code model_id revision prompt_tokens "
-    "warmup_runs measured_runs source"
+    "warmup_runs measured_runs source protocol_version prompt_sha256 prompt_chars"
 ).split()
 
 

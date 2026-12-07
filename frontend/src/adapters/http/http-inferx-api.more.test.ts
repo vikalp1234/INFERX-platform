@@ -224,3 +224,52 @@ async function expectApiErr(promise: Promise<unknown>, code: string, status: num
   expect(err).toBeInstanceOf(ApiError);
   expect(err).toMatchObject({ code, status });
 }
+
+describe("protocol fields and percentiles", () => {
+  it("maps the protocol fields, percentiles, outliers and method", async () => {
+    server.use(
+      http.get(`${BASE}/v1/benchmarks/bench-1`, () =>
+        HttpResponse.json({
+          ...benchmarkBody,
+          summaries: {
+            ...benchmarkBody.summaries,
+            ttft_ms: {
+              n: 25,
+              min: 1,
+              mean: 13,
+              median: 13,
+              max: 25,
+              percentiles: {
+                p50: { value: 13, n: 25, required_n: 5, reason: null },
+                p95: { value: 23.8, n: 25, required_n: 20, reason: null },
+                p99: { value: null, n: 25, required_n: 100, reason: "insufficient_samples" },
+              },
+              outliers: 0,
+            },
+          },
+        }),
+      ),
+    );
+    const r = await api.getBenchmark("bench-1");
+    expect(r).toMatchObject({ protocolVersion: "inferx-bench-1", promptSha256: "a".repeat(64), promptChars: 24 });
+    expect(r.percentileMethod).toBe("linear interpolation between order statistics (type 7)");
+    expect(r.summaries.ttft_ms.percentiles.p95).toEqual({ value: 23.8, n: 25, requiredN: 20, reason: null });
+    expect(r.summaries.ttft_ms.percentiles.p99).toEqual({ value: null, n: 25, requiredN: 100, reason: "insufficient_samples" });
+    expect(r.summaries.ttft_ms.outliers).toBe(0);
+  });
+  it("treats a legacy record or an older server (fields absent) as legacy with insufficient percentiles", async () => {
+    const legacy = { ...benchmarkBody } as Record<string, unknown>;
+    delete legacy["protocol_version"];
+    delete legacy["prompt_sha256"];
+    delete legacy["prompt_chars"];
+    delete legacy["percentile_method"];
+    legacy["summaries"] = { ttft_ms: { n: 3, min: 1, mean: 2, median: 2, max: 3 } };
+    server.use(http.get(`${BASE}/v1/benchmarks/old`, () => HttpResponse.json(legacy)));
+    const r = await api.getBenchmark("old");
+    expect(r.protocolVersion).toBeNull();
+    expect(r.promptSha256).toBeNull();
+    expect(r.promptChars).toBeNull();
+    expect(r.summaries.ttft_ms.percentiles.p50).toEqual({ value: null, n: 3, requiredN: 5, reason: "insufficient_samples" });
+    expect(r.summaries.ttft_ms.outliers).toBeNull();
+  });
+});
