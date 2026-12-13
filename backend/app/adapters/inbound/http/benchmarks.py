@@ -15,6 +15,7 @@ from app.adapters.inbound.http.schemas import (
 )
 from app.application.use_cases.compare_benchmarks import BenchmarkComparison
 from app.domain.benchmarks.benchmark import BenchmarkRecord
+from app.domain.benchmarks.statistics import PERCENTILE_METHOD
 
 benchmarks_router = APIRouter(prefix="/v1")
 
@@ -45,6 +46,10 @@ def _benchmark(record: BenchmarkRecord) -> BenchmarkResponse:
         environment=dict(record.environment),
         limitations=list(record.limitations),
         source=record.source,
+        protocol_version=record.protocol_version,
+        prompt_sha256=record.prompt_sha256,
+        prompt_chars=record.prompt_chars,
+        percentile_method=PERCENTILE_METHOD,
     )
 
 

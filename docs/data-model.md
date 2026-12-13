@@ -44,12 +44,15 @@ erDiagram
     int measured_runs "requested"
     json observations "per measured run: metrics + token_offsets_ns"
     json environment
-    json limitations "fixed list: not a protocol, no percentiles"
+    json limitations "fixed list per protocol version"
     string source "live"
+    string protocol_version "inferx-bench-1; null = legacy (0003)"
+    string prompt_sha256 "hex SHA-256 of the prompt, null = legacy (0003)"
+    int prompt_chars "length in characters, null = legacy (0003)"
   }
 ```
 
-Summaries are computed from `observations` on read; they are not stored. Like `inference_runs`, the table holds no prompt text, generated text or token IDs.
+Summaries and percentiles are computed from `observations` on read; they are not stored (migration 0003 adds only the three protocol fields, nullable, so v1.x rows stay valid). Like `inference_runs`, the table holds no prompt text, generated text or token IDs.
 
 ## What is not stored
 

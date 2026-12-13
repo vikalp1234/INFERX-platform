@@ -134,12 +134,21 @@ class BenchmarkObservationResponse(BaseModel):
     token_offsets_ns: list[int]
 
 
+class PercentileResponse(BaseModel):
+    value: float | None
+    n: int
+    required_n: int
+    reason: str | None
+
+
 class MetricSummaryResponse(BaseModel):
     n: int
     min: float | None
     mean: float | None
     median: float | None
     max: float | None
+    percentiles: dict[str, PercentileResponse]
+    outliers: int | None
 
 
 class BenchmarkResponse(BaseModel):
@@ -159,6 +168,10 @@ class BenchmarkResponse(BaseModel):
     environment: dict[str, str]
     limitations: list[str]
     source: str
+    protocol_version: str | None
+    prompt_sha256: str | None
+    prompt_chars: int | None
+    percentile_method: str
 
 
 class BenchmarkListResponse(BaseModel):

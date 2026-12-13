@@ -1,7 +1,8 @@
 import { type RefObject, useId } from "react";
 import { BENCHMARK_METRICS, type BenchmarkMetricKey, type BenchmarkRecord, type ExportedFile } from "../../domain/benchmark";
-import { formatSummary, metricUnit } from "../../domain/benchmark-format";
+import { formatPercentiles, formatSummary, metricUnit } from "../../domain/benchmark-format";
 import { formatDateTime } from "../../domain/format";
+import { PERCENTILE_METHOD } from "../../domain/statistics";
 import type { Provenance } from "../../domain/provenance";
 import { DownloadButton } from "./DownloadButton";
 import { MetricValue } from "./MetricValue";
@@ -48,6 +49,10 @@ export function BenchmarkDetail({ record, exportFile, canDelete, deleteReason, o
       <p className="m-0 text-sm">
         Model {record.modelId} @ {record.revision}; {record.promptTokens} prompt tokens; {record.warmupRuns} warm-up run(s) discarded; {record.observations.length} of {record.measuredRuns} measured run(s) recorded.
       </p>
+      <p className="m-0 text-sm">Protocol: {record.protocolVersion ?? "legacy basic benchmark (no protocol version)"}</p>
+      <p className="m-0 text-sm break-all">
+        Prompt identity: {record.promptSha256 ? <>SHA-256 <code>{record.promptSha256}</code> ({record.promptChars ?? "?"} characters)</> : "not recorded"}
+      </p>
       <Pairs data={record.config} />
       <Pairs data={record.environment} />
       <div>
@@ -60,13 +65,24 @@ export function BenchmarkDetail({ record, exportFile, canDelete, deleteReason, o
                   {LABELS[key]}
                 </th>
                 <td className="px-2 py-1">
-                  {formatSummary(record.summaries[key], metricUnit(key))} <ProvenanceBadge provenance={provenance} />
+                  <div>
+                    {formatSummary(record.summaries[key], metricUnit(key))} <ProvenanceBadge provenance={provenance} />
+                  </div>
+                  <div>
+                    {formatPercentiles(record.summaries[key], metricUnit(key))} <ProvenanceBadge provenance={provenance} />
+                  </div>
+                  <div className="text-xs">
+                    Outliers (1.5×IQR, not removed): {record.summaries[key].outliers === null ? "n/a (needs ≥ 8 samples)" : record.summaries[key].outliers}
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <p className="m-0 text-xs">
+        Percentiles: {record.percentileMethod || PERCENTILE_METHOD}; shown only with enough samples (p50 ≥ 5, p95 ≥ 20, p99 ≥ 100). Raw observations are kept; nothing is removed.
+      </p>
       <ObservationsChart observations={record.observations} />
       <div className="relative overflow-x-auto">
         <table aria-label="Observations" className="w-full text-left text-sm">

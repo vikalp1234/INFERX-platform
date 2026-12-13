@@ -63,3 +63,41 @@ def test_downgrade_to_0001_drops_only_benchmark_runs(tmp_path):
     command.downgrade(config, "0001")
     tables = set(inspect(build_engine(url)).get_table_names())
     assert "inference_runs" in tables and "benchmark_runs" not in tables
+
+
+def test_0003_adds_protocol_columns_and_keeps_legacy_rows_readable(tmp_path):
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).parents[2] / "migrations"))
+    config.attributes["url"] = url
+    command.upgrade(config, "0002")
+    engine = build_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into benchmark_runs (benchmark_id, created_at, status, model_id, revision,"
+                " prompt_tokens, config, warmup_runs, measured_runs, observations, environment,"
+                " limitations, source) values ('old', :t, 'completed', 'm', 'r', 1, '{}', 0, 0,"
+                " '[]', '{}', '[]', 'live')"
+            ),
+            {"t": datetime(2026, 11, 29, tzinfo=UTC)},
+        )
+    command.upgrade(config, "0003")
+    columns = {c["name"] for c in inspect(engine).get_columns("benchmark_runs")}
+    assert {"protocol_version", "prompt_sha256", "prompt_chars"} <= columns
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("select protocol_version, prompt_sha256, prompt_chars from benchmark_runs")
+        ).one()
+    assert tuple(row) == (None, None, None)
+    command.downgrade(config, "0002")
+    assert "protocol_version" not in {
+        c["name"] for c in inspect(engine).get_columns("benchmark_runs")
+    }

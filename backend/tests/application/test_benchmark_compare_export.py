@@ -152,3 +152,30 @@ def test_compare_warns_about_a_cancelled_record():
     repo.add(b)
     warnings = CompareBenchmarks(repo).execute("a", "b").warnings
     assert "benchmark B was cancelled; its observations are incomplete" in warnings
+
+
+def test_compare_warns_when_protocol_versions_differ_including_legacy_vs_new():
+    from dataclasses import replace
+
+    repo = InMemoryBenchmarkRepository()
+    repo.add(rec("legacy"))
+    repo.add(replace(rec("new"), protocol_version="inferx-bench-1"))
+    repo.add(replace(rec("new2"), protocol_version="inferx-bench-1"))
+    repo.add(replace(rec("future"), protocol_version="inferx-bench-2"))
+    text = "protocol version differs between the two benchmarks"
+    assert text in CompareBenchmarks(repo).execute("legacy", "new").warnings
+    assert text in CompareBenchmarks(repo).execute("new", "future").warnings
+    assert text not in CompareBenchmarks(repo).execute("new", "new2").warnings
+
+
+def test_compare_warns_about_different_prompts_only_when_both_hashes_exist():
+    from dataclasses import replace
+
+    repo = InMemoryBenchmarkRepository()
+    repo.add(replace(rec("a"), prompt_sha256="a" * 64))
+    repo.add(replace(rec("b"), prompt_sha256="b" * 64))
+    repo.add(rec("legacy"))
+    text = "prompt differs between the two benchmarks (hash)"
+    assert text in CompareBenchmarks(repo).execute("a", "b").warnings
+    assert text not in CompareBenchmarks(repo).execute("a", "legacy").warnings
+    assert text not in CompareBenchmarks(repo).execute("a", "a").warnings

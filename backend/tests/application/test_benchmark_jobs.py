@@ -117,7 +117,7 @@ def test_invalid_requests_fail_before_any_thread_starts():
     jobs, *_ = make()
     before = threading.active_count()
     with pytest.raises(InvalidBenchmarkConfigError):
-        jobs.start("hello", CONFIG, 1, 99, None)
+        jobs.start("hello", CONFIG, 1, 201, None)
     with pytest.raises(InvalidBenchmarkConfigError):
         jobs.start("hello", CONFIG, 1, 3, "=bad")
     assert threading.active_count() == before

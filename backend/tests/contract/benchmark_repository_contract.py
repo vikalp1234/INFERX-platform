@@ -54,6 +54,17 @@ class BenchmarkRepositoryContract:
         repo.add(record)
         assert repo.get("bf") == record
 
+    def test_roundtrip_protocol_fields_including_none(self, repo):
+        full = make_benchmark(
+            "bp", protocol_version="inferx-bench-1", prompt_sha256="c" * 64, prompt_chars=42
+        )
+        legacy = make_benchmark("bl")
+        repo.add(full)
+        repo.add(legacy)
+        assert repo.get("bp") == full
+        got = repo.get("bl")
+        assert (got.protocol_version, got.prompt_sha256, got.prompt_chars) == (None, None, None)
+
     def test_created_at_is_timezone_aware_utc(self, repo):
         repo.add(make_benchmark())
         assert repo.get("b1").created_at.utcoffset() == timedelta(0)

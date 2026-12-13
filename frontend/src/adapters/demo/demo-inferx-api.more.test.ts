@@ -1,6 +1,7 @@
 import type { InferxApi } from "../../application/ports/inferx-api";
 import { describe, expect, it } from "vitest";
 import { DemoInferxApi } from "./demo-inferx-api";
+import { percentileResults } from "../../domain/statistics";
 import { DEMO_RUNS } from "./fixtures";
 
 const api: InferxApi = new DemoInferxApi();
@@ -30,9 +31,9 @@ describe("demo tokenize and run detail", () => {
 });
 
 describe("demo benchmarks", () => {
-  it("has three records incl. one failed, all demo", async () => {
+  it("has four records incl. one failed, all demo", async () => {
     const { items, total } = await api.listBenchmarks({ limit: 10, offset: 0 });
-    expect(total).toBe(3);
+    expect(total).toBe(4);
     expect(items.every((b) => b.source === "demo")).toBe(true);
     expect(items.filter((b) => b.status === "failed")).toHaveLength(1);
     const times = items.map((b) => b.createdAt.getTime());
@@ -71,5 +72,39 @@ describe("demo benchmark jobs", () => {
     await expect(api.cancelBenchmarkJob("x")).rejects.toMatchObject({ code: "demo_mode" });
     expect(await api.listBenchmarkJobs()).toEqual([]);
     await expect(api.getBenchmarkJob("x")).rejects.toMatchObject({ code: "benchmark_job_not_found" });
+  });
+});
+
+describe("demo protocol data and percentiles", () => {
+  it("marks new demo records with the protocol and a shared prompt identity, and the failed one as legacy", async () => {
+    const [b1, b2, b3, b4] = await Promise.all(["demo-bench-1", "demo-bench-2", "demo-bench-3", "demo-bench-4"].map((id) => api.getBenchmark(id)));
+    for (const b of [b1, b2, b4]) {
+      expect(b?.protocolVersion).toBe("inferx-bench-1");
+      expect(b?.promptSha256).toHaveLength(64);
+      expect(b?.percentileMethod).toBe("linear interpolation between order statistics (type 7)");
+    }
+    expect(b1?.promptSha256).toBe(b2?.promptSha256);
+    expect(b3?.protocolVersion).toBeNull();
+    expect(b3?.promptSha256).toBeNull();
+  });
+  it("demo-bench-4 has 120 synthetic observations, a p99, and percentiles equal to the shared statistics", async () => {
+    const b = await api.getBenchmark("demo-bench-4");
+    expect(b.observations).toHaveLength(120);
+    expect(b.source).toBe("demo");
+    const ttft = b.observations.map((o) => o.ttftMs);
+    expect(b.summaries.ttft_ms.percentiles).toEqual(percentileResults(ttft));
+    expect(b.summaries.ttft_ms.percentiles.p99.value).not.toBeNull();
+    expect(b.summaries.ttft_ms.outliers).not.toBeNull();
+  });
+  it("3-observation demo records show insufficient samples", async () => {
+    const b = await api.getBenchmark("demo-bench-1");
+    expect(b.summaries.ttft_ms.percentiles.p50).toMatchObject({ value: null, n: 3, requiredN: 5, reason: "insufficient_samples" });
+  });
+  it("compare warns about a protocol difference (legacy vs new) and a prompt hash difference only when both exist", async () => {
+    const legacy = await api.compareBenchmarks("demo-bench-1", "demo-bench-3");
+    expect(legacy.warnings).toContain("protocol version differs between the two benchmarks");
+    expect(legacy.warnings).not.toContain("prompt differs between the two benchmarks (hash)");
+    const same = await api.compareBenchmarks("demo-bench-1", "demo-bench-4");
+    expect(same.warnings).not.toContain("protocol version differs between the two benchmarks");
   });
 });
