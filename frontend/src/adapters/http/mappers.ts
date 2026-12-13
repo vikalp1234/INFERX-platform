@@ -10,6 +10,7 @@ import {
   type BenchmarkPage,
   type BenchmarkRecord,
   type MetricSummary,
+  type PercentileResult,
 } from "../../domain/benchmark";
 import type { GenerationMetrics } from "../../domain/generation";
 import type { RunDetail, RunKind, RunPage, RunStatus, RunSummary } from "../../domain/run";
@@ -123,14 +124,37 @@ function toObservation(data: unknown): BenchmarkObservation {
   };
 }
 
+const PERCENTILES = [
+  ["p50", 5],
+  ["p95", 20],
+  ["p99", 100],
+] as const;
+
+function toPercentile(v: unknown, n: number, requiredN: number): PercentileResult {
+  const d = rec(v);
+  const value = numOrNull(d["value"]);
+  if (typeof d["n"] !== "number") return { value: null, n, requiredN, reason: "insufficient_samples" };
+  return {
+    value,
+    n: d["n"],
+    requiredN: typeof d["required_n"] === "number" ? d["required_n"] : requiredN,
+    reason: d["reason"] === "insufficient_samples" ? "insufficient_samples" : null,
+  };
+}
+
 function toSummary(v: unknown): MetricSummary {
   const d = rec(v);
+  const n = typeof d["n"] === "number" ? d["n"] : 0;
+  const raw = rec(d["percentiles"]);
+  const [p50, p95, p99] = PERCENTILES.map(([key, need]) => toPercentile(raw[key], n, need));
   return {
-    n: typeof d["n"] === "number" ? d["n"] : 0,
+    n,
     min: numOrNull(d["min"]),
     mean: numOrNull(d["mean"]),
     median: numOrNull(d["median"]),
     max: numOrNull(d["max"]),
+    percentiles: { p50: p50 as PercentileResult, p95: p95 as PercentileResult, p99: p99 as PercentileResult },
+    outliers: typeof d["outliers"] === "number" ? d["outliers"] : null,
   };
 }
 
@@ -156,6 +180,10 @@ export function toBenchmark(data: unknown): BenchmarkRecord {
     environment: Object.fromEntries(Object.entries(rec(d["environment"])).map(([k, v]) => [k, String(v)])),
     limitations: Array.isArray(d["limitations"]) ? d["limitations"].filter((x): x is string => typeof x === "string") : [],
     source: "live",
+    protocolVersion: strOrNull(d["protocol_version"]),
+    promptSha256: strOrNull(d["prompt_sha256"]),
+    promptChars: typeof d["prompt_chars"] === "number" ? d["prompt_chars"] : null,
+    percentileMethod: typeof d["percentile_method"] === "string" ? d["percentile_method"] : "",
   };
 }
 

@@ -82,7 +82,7 @@ def test_record_has_no_prompt_text_and_is_persisted():
     [
         ({"warmup": -1}, InvalidBenchmarkConfigError),
         ({"measured": 0}, InvalidBenchmarkConfigError),
-        ({"measured": 21}, InvalidBenchmarkConfigError),
+        ({"measured": 201}, InvalidBenchmarkConfigError),
         ({"label": "=x"}, InvalidBenchmarkConfigError),
         ({"prompt": "  "}, InvalidPromptError),
         ({"config": GenerationConfig(max_new_tokens=9)}, InvalidGenerationConfigError),
@@ -182,7 +182,32 @@ def test_progress_is_reported_after_each_measured_run():
 def test_validate_runs_the_preflight_checks_without_touching_the_model():
     uc, ex, *_ = make()
     with pytest.raises(InvalidBenchmarkConfigError):
-        uc.validate("hello", GenerationConfig(max_new_tokens=3), 1, 99, None)
+        uc.validate("hello", GenerationConfig(max_new_tokens=3), 1, 201, None)
     with pytest.raises(InvalidBenchmarkConfigError):
         uc.validate("hello", GenerationConfig(max_new_tokens=3), 1, 3, "=bad")
     assert "generate" not in ex.calls and "tokenize" not in ex.calls
+
+
+def test_new_runs_record_protocol_hash_and_limitations_without_prompt_text():
+    import hashlib
+
+    from app.domain.benchmarks.benchmark import PROTOCOL_LIMITATIONS
+
+    uc, *_ = make()
+    prompt = f"{MARKER} hello"
+    rec = uc.execute(prompt, GenerationConfig(max_new_tokens=3), 1, 3, None)
+    assert rec.protocol_version == "inferx-bench-1"
+    assert rec.prompt_sha256 == hashlib.sha256(prompt.encode()).hexdigest()
+    assert rec.prompt_chars == len(prompt)
+    assert rec.limitations == PROTOCOL_LIMITATIONS
+    assert MARKER not in repr(rec)
+
+
+def test_a_200_run_benchmark_completes_and_201_is_rejected_before_the_model_is_touched():
+    uc, ex, *_ = make()
+    rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 0, 200, None)
+    assert rec.status == "completed" and len(rec.observations) == 200
+    ex.calls.clear()
+    with pytest.raises(InvalidBenchmarkConfigError, match="1..200"):
+        uc.execute("hello", GenerationConfig(max_new_tokens=3), 0, 201, None)
+    assert "generate" not in ex.calls

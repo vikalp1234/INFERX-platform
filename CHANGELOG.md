@@ -4,6 +4,15 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added (v2.0.0 line, Plan A: statistics and the benchmark protocol)
+- Benchmark protocol `inferx-bench-1` ([docs/benchmark-protocol.md](docs/benchmark-protocol.md)); records carry `protocol_version`, the prompt's SHA-256 and character count (never the text). Older records are shown as legacy.
+- Percentiles p50/p95/p99 (linear interpolation, type 7) with sample count and method, shown only when n reaches 5 / 20 / 100, otherwise `null` with `insufficient_samples`; outlier counts (reported, never removed). Computed from the stored raw observations on read.
+- Compare warns when protocol versions or prompt hashes differ. Benchmark Lab shows the protocol, prompt identity, percentiles or "insufficient samples" and outliers; demo data includes a 120-run record.
+- Migration 0003 (three nullable columns).
+
+### Changed
+- `measured_runs` may be up to 200 (was 20).
+
 ## [1.1.0] - 2026-12-02
 
 Reliability and cancellation. Backward compatible: every v1.0.0 route, status code and field is unchanged. Still no authentication; not production-ready. Evidence and the "not verified" list: [docs/v1.1.0-verification.md](docs/v1.1.0-verification.md).

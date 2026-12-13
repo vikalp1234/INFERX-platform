@@ -74,3 +74,6 @@ class BenchmarkRunRow(Base):
     environment: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
     limitations: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
+    protocol_version: Mapped[str | None] = mapped_column(String(32))
+    prompt_sha256: Mapped[str | None] = mapped_column(String(64))
+    prompt_chars: Mapped[int | None] = mapped_column(Integer)
