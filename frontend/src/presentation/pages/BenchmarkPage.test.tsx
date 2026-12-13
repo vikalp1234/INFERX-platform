@@ -374,7 +374,8 @@ describe("Protocol, prompt identity and percentiles", () => {
     await user.click(await screen.findByRole("button", { name: /View demo 120 runs/ }));
     await screen.findByRole("region", { name: "Benchmark details" });
     expect(await axe(container)).toHaveNoViolations();
-  });
+    // axe over a 120-row table is slow on a loaded CI runner; the assertion is unchanged.
+  }, 30_000);
 });
 
 describe("Export and delete", () => {

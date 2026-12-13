@@ -30,7 +30,9 @@ describe("demo and live banners", () => {
   ])("live mode with a failing backend (%s) shows the unreachable alert and no demo content", async (_name, respond) => {
     server.use(http.get(`${BASE}/v1/model`, respond), http.get(`${BASE}/v1/runs`, respond));
     renderApp(new HttpInferxApi(BASE));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Backend unreachable/);
+    // Several alerts can appear (the runs list reports its own error); wait for the status one by text
+    // instead of taking whichever alert renders first.
+    expect(await screen.findByText(/Backend unreachable/, {}, { timeout: 5000 })).toHaveAttribute("role", "alert");
     expect(screen.queryByText(BANNER)).not.toBeInTheDocument();
     expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
   });
