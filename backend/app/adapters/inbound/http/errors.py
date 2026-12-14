@@ -13,9 +13,13 @@ from app.domain.exceptions import (
     BenchmarkJobNotFoundError,
     BenchmarkNotFoundError,
     ControlDisabledError,
+    ExperimentNotFoundError,
+    ExperimentRunningError,
+    ExperimentRunNotFoundError,
     InferenceFailedError,
     InferxError,
     InvalidBenchmarkConfigError,
+    InvalidExperimentError,
     InvalidGenerationConfigError,
     InvalidPromptError,
     ModelBusyError,
@@ -26,6 +30,7 @@ from app.domain.exceptions import (
     ModelUnloadTimeoutError,
     OverloadedError,
     PersistenceUnavailableError,
+    PromptHashMismatchError,
     RequestCancelledError,
     ResourcesUnavailableError,
     RunNotFoundError,
@@ -54,9 +59,21 @@ def error_response(
 def describe_error(exc: Exception) -> tuple[int, str, str]:
     """Map an exception to (status, code, message). Never includes user input."""
     if isinstance(
-        exc, InvalidPromptError | InvalidGenerationConfigError | InvalidBenchmarkConfigError
+        exc,
+        InvalidPromptError
+        | InvalidGenerationConfigError
+        | InvalidBenchmarkConfigError
+        | InvalidExperimentError,
     ):
         return 422, "invalid_request", str(exc)
+    if isinstance(exc, PromptHashMismatchError):
+        return 422, "prompt_hash_mismatch", "prompt does not match the experiment"
+    if isinstance(exc, ExperimentNotFoundError):
+        return 404, "experiment_not_found", "experiment not found"
+    if isinstance(exc, ExperimentRunNotFoundError):
+        return 404, "experiment_run_not_found", "experiment run not found"
+    if isinstance(exc, ExperimentRunningError):
+        return 409, "experiment_running", "experiment has an active run"
     if isinstance(exc, ModelNotLoadedError):
         return 409, "model_not_loaded", "model is not loaded"
     if isinstance(exc, ModelBusyError):
