@@ -3,6 +3,8 @@ import platform
 import tomllib
 from pathlib import Path
 
+import psutil
+
 
 def _version(package: str) -> str:
     try:
@@ -37,4 +39,6 @@ class SystemEnvironmentProbe:
             "device": self._device,
             "torch": _version("torch"),
             "transformers": _version("transformers"),
+            "cpu_count": str(psutil.cpu_count() or 1),
+            "ram_total_mb": str(psutil.virtual_memory().total // (1024 * 1024)),
         }

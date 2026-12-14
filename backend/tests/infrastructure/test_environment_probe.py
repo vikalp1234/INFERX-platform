@@ -3,7 +3,16 @@ import sys
 
 from app.infrastructure.runtime.system_environment_probe import SystemEnvironmentProbe
 
-KEYS = {"inferx_version", "python", "platform", "device", "torch", "transformers"}
+KEYS = {
+    "inferx_version",
+    "python",
+    "platform",
+    "device",
+    "torch",
+    "transformers",
+    "cpu_count",
+    "ram_total_mb",
+}
 
 
 def test_snapshot_has_expected_keys_and_device():
@@ -46,3 +55,9 @@ def test_inferx_version_falls_back_to_pyproject_when_not_installed(monkeypatch):
     version = SystemEnvironmentProbe(device="cpu").snapshot()["inferx_version"]
     assert version != "unknown"
     assert version[0].isdigit()
+
+
+def test_snapshot_reports_machine_size_as_digit_strings():
+    snap = SystemEnvironmentProbe(device="cpu").snapshot()
+    assert snap["cpu_count"].isdigit() and int(snap["cpu_count"]) >= 1
+    assert snap["ram_total_mb"].isdigit() and int(snap["ram_total_mb"]) > 0

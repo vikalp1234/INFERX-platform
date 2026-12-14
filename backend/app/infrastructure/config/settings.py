@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.application.dto.limits import InputLimits
@@ -31,6 +31,14 @@ class Settings(BaseSettings):
     model_unload_timeout_s: float = Field(default=60.0, gt=0)
     shutdown_grace_s: float = Field(default=10.0, ge=0)
     max_body_bytes: int = Field(default=65536, ge=1024)
+    resource_sample_interval_ms: int = Field(default=200, ge=0, le=5000)
+
+    @field_validator("resource_sample_interval_ms")
+    @classmethod
+    def _interval_off_or_at_least_50(cls, value: int) -> int:
+        if 0 < value < 50:
+            raise ValueError("must be 0 (sampling off) or between 50 and 5000")
+        return value
 
     def to_model_spec(self) -> ModelSpec:
         return ModelSpec(model_id=self.model_id, revision=self.model_revision)
