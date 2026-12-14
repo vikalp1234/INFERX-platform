@@ -8,6 +8,7 @@ import { DownloadButton } from "./DownloadButton";
 import { MetricValue } from "./MetricValue";
 import { ObservationsChart } from "./ObservationsChart";
 import { ProvenanceBadge } from "./ProvenanceBadge";
+import { ResourceSummaryView } from "./ResourceSummaryView";
 
 const LABELS: Record<BenchmarkMetricKey, string> = { ttft_ms: "TTFT", tpot_ms: "TPOT", decode_tps: "Decode TPS", total_ms: "Total" };
 
@@ -83,6 +84,7 @@ export function BenchmarkDetail({ record, exportFile, canDelete, deleteReason, o
       <p className="m-0 text-xs">
         Percentiles: {record.percentileMethod || PERCENTILE_METHOD}; shown only with enough samples (p50 ≥ 5, p95 ≥ 20, p99 ≥ 100). Raw observations are kept; nothing is removed.
       </p>
+      <ResourceSummaryView resources={record.resources} provenance={provenance} />
       <ObservationsChart observations={record.observations} />
       <div className="relative overflow-x-auto">
         <table aria-label="Observations" className="w-full text-left text-sm">

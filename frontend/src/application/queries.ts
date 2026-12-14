@@ -1,5 +1,6 @@
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import type { ModelStatus } from "../domain/model";
+import type { SystemResources } from "../domain/resources";
 import type { RunDetail, RunPage, RunQuery } from "../domain/run";
 import { useApi } from "./api-context";
 
@@ -39,5 +40,17 @@ export function useRun(id: string | null) {
     queryFn: () => api.getRun(id as string),
     enabled: id !== null,
     retry: false,
+  });
+}
+
+/** A snapshot on demand: no polling and no refetch on focus; the Refresh button refetches. */
+export function useSystemResources() {
+  const api = useApi();
+  return useQuery<SystemResources>({
+    queryKey: ["system-resources", api.mode],
+    queryFn: () => api.getSystemResources(),
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: Infinity,
   });
 }

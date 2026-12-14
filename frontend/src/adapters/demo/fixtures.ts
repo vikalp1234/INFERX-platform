@@ -5,8 +5,40 @@
  */
 import type { Metric } from "../../domain/provenance";
 import { PERCENTILE_METHOD, outlierCount, percentileResults } from "../../domain/statistics";
-import type { BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary } from "../../domain/benchmark";
+import type { BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary, ResourceSummary } from "../../domain/benchmark";
+import type { SystemResources } from "../../domain/resources";
 import type { RunSummary } from "../../domain/run";
+
+/** Invented machine readings, shown only with a demo badge. */
+export const DEMO_RESOURCES: ResourceSummary = {
+  intervalMs: 200,
+  samples: 12,
+  processCpuPercentMean: 310,
+  processCpuPercentMax: 395,
+  processRssMbStart: 1480,
+  processRssMbMax: 1512,
+  processRssMbEnd: 1505,
+  systemCpuPercentMean: 41,
+  systemRamTotalMb: 16384,
+  systemRamAvailableMbMin: 7200,
+  cpuCount: 8,
+  gpu: "not captured",
+  error: null,
+};
+
+export const DEMO_SYSTEM_RESOURCES: SystemResources = {
+  takenAt: new Date(Date.UTC(2026, 10, 1, 9, 0, 0)),
+  processCpuPercent: 8,
+  processRssMb: 1505,
+  processThreads: 12,
+  cpuCount: 8,
+  systemCpuPercent: 14,
+  ramTotalMb: 16384,
+  ramAvailableMb: 7400,
+  gpu: "not captured",
+  note: "Synthetic demo snapshot; not a measurement.",
+  source: "demo",
+};
 
 export const DEMO_DATA_NOTICE = "Synthetic sample data for illustration; not measurements.";
 
@@ -112,6 +144,7 @@ function bench(id: string, hoursAfter: number, observations: BenchmarkObservatio
     promptSha256: DEMO_PROMPT_HASH,
     promptChars: 24,
     percentileMethod: PERCENTILE_METHOD,
+    resources: DEMO_RESOURCES,
     ...over,
   };
 }
@@ -143,6 +176,7 @@ export const DEMO_BENCHMARKS: BenchmarkRecord[] = [
     promptSha256: null,
     promptChars: null,
     percentileMethod: PERCENTILE_METHOD,
+    resources: null,
     limitations: ["DEMO DATA: invented for illustration; not measurements.", "Basic benchmark: not a benchmark protocol."],
   }),
   bench("demo-bench-4", 23, syntheticObservations(120), { label: "demo 120 runs" }),

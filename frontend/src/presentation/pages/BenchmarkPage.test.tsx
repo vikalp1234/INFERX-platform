@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import { DemoInferxApi } from "../../adapters/demo/demo-inferx-api";
 import { ApiError } from "../../domain/api-error";
-import type { BenchmarkJob, BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary } from "../../domain/benchmark";
+import type { BenchmarkJob, BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary, ResourceSummary } from "../../domain/benchmark";
 import { percentileResults } from "../../domain/statistics";
 import { makeApi } from "../../test/fake-api";
 import { renderApp } from "../../test/render-app";
@@ -35,6 +35,7 @@ function rec(id: string, over: Partial<BenchmarkRecord> = {}): BenchmarkRecord {
     promptSha256: "a".repeat(64),
     promptChars: 24,
     percentileMethod: "linear interpolation between order statistics (type 7)",
+    resources: null,
     ...over,
   };
 }
@@ -459,5 +460,84 @@ describe("Demo mode and accessibility", () => {
     await screen.findByRole("textbox", { name: "Prompt" });
     for (let i = 0; i < 30 && document.activeElement !== runButton(); i += 1) await user.tab();
     expect(runButton()).toHaveFocus();
+  });
+});
+
+const RESOURCES: ResourceSummary = {
+  intervalMs: 200,
+  samples: 7,
+  processCpuPercentMean: 105.5,
+  processCpuPercentMax: 190.3,
+  processRssMbStart: 900.5,
+  processRssMbMax: 1010,
+  processRssMbEnd: 1005.8,
+  systemCpuPercentMean: 42.1,
+  systemRamTotalMb: 16384,
+  systemRamAvailableMbMin: 4096.5,
+  cpuCount: 8,
+  gpu: "not captured",
+  error: null,
+};
+
+describe("Resources during the measured runs", () => {
+  const open = async (record: BenchmarkRecord) => {
+    const user = userEvent.setup();
+    const utils = renderApp(benchApi([record]).api, "/benchmarks");
+    await user.click(await screen.findByRole("button", { name: /View label-/ }));
+    const detail = await screen.findByRole("region", { name: "Benchmark details" });
+    return { user, detail, ...utils };
+  };
+  const section = (detail: HTMLElement) => within(detail).getByRole("region", { name: "Resources during the measured runs" });
+
+  it("shows CPU, memory, system numbers with measured badges, the interpretation and GPU not captured", async () => {
+    const { detail } = await open(rec("r1", { resources: RESOURCES }));
+    const res = section(detail);
+    expect(res).toHaveTextContent("105.5 % of one core");
+    expect(res).toHaveTextContent("190.3 % of one core");
+    expect(res).toHaveTextContent("900.5 MB");
+    expect(res).toHaveTextContent("1,010.0 MB");
+    expect(res).toHaveTextContent("1,005.8 MB");
+    expect(res).toHaveTextContent("42.1");
+    expect(res).toHaveTextContent("4,096.5 MB");
+    expect(res).toHaveTextContent("16,384.0 MB");
+    expect(res).toHaveTextContent(/7 samples every 200 ms/);
+    expect(res).toHaveTextContent("GPU: not captured");
+    expect(res).toHaveTextContent("Process CPU is percent of one core and can exceed 100; memory is the server process including the loaded model");
+    expect(within(res).getAllByText("measured").length).toBeGreaterThanOrEqual(4);
+    expect(within(res).queryByText("demo")).not.toBeInTheDocument();
+    expect(res.textContent).not.toMatch(/NaN|undefined|faster|slower|significant/i);
+  });
+  it("says 'Not captured by this protocol version' for null resources and shows no numbers", async () => {
+    const { detail } = await open(rec("r2", { resources: null }));
+    const res = section(detail);
+    expect(res).toHaveTextContent("Not captured by this protocol version");
+    expect(res.textContent).not.toMatch(/MB|% of one core/);
+  });
+  it("shows a sampling error as text, hostile strings included, and creates no img", async () => {
+    const { detail } = await open(rec("r3", { resources: { ...RESOURCES, error: evil } }));
+    expect(section(detail)).toHaveTextContent(evil);
+    expect(detail.querySelector("img")).toBeNull();
+  });
+  it("renders n/a, never 0, for missing CPU values", async () => {
+    const { detail } = await open(rec("r4", { resources: { ...RESOURCES, processCpuPercentMean: null, processCpuPercentMax: null, systemCpuPercentMean: null, samples: 1 } }));
+    expect(section(detail)).toHaveTextContent("n/a");
+    expect(section(detail).textContent).not.toMatch(/0\.0 % of one core/);
+  });
+  it("has demo badges in demo mode and one demo record without resources", async () => {
+    const user = userEvent.setup();
+    renderApp(new DemoInferxApi(), "/benchmarks");
+    await user.click(await screen.findByRole("button", { name: /View demo baseline/ }));
+    const res = section(await screen.findByRole("region", { name: "Benchmark details" }));
+    expect(within(res).getAllByText("demo").length).toBeGreaterThanOrEqual(4);
+    expect(within(res).queryByText("measured")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /View demo failed/ }));
+    await waitFor(() => expect(section(screen.getByRole("region", { name: "Benchmark details" }))).toHaveTextContent("Not captured by this protocol version"));
+  });
+  it("has no axe violations with and without resources", async () => {
+    const withRes = await open(rec("r5", { resources: RESOURCES }));
+    expect(await axe(withRes.container)).toHaveNoViolations();
+    withRes.unmount();
+    const without = await open(rec("r6", { resources: null }));
+    expect(await axe(without.container)).toHaveNoViolations();
   });
 });

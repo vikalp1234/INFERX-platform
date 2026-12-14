@@ -36,6 +36,25 @@ export interface MetricSummary {
 
 export type BenchmarkMetricKey = "ttft_ms" | "tpot_ms" | "decode_tps" | "total_ms";
 
+/** Process and machine resources sampled during the measured runs (inferx-bench-2). */
+export interface ResourceSummary {
+  intervalMs: number;
+  samples: number;
+  /** Percent of one core; can exceed 100. */
+  processCpuPercentMean: number | null;
+  processCpuPercentMax: number | null;
+  processRssMbStart: number;
+  processRssMbMax: number;
+  processRssMbEnd: number;
+  systemCpuPercentMean: number | null;
+  systemRamTotalMb: number;
+  systemRamAvailableMbMin: number;
+  cpuCount: number;
+  gpu: "not captured";
+  /** Exception type name if sampling failed part-way. */
+  error: string | null;
+}
+
 export interface BenchmarkRecord {
   benchmarkId: string;
   createdAt: Date;
@@ -58,6 +77,8 @@ export interface BenchmarkRecord {
   promptSha256: string | null;
   promptChars: number | null;
   percentileMethod: string;
+  /** null = not captured (earlier protocol version, or sampling was off). */
+  resources: ResourceSummary | null;
 }
 
 export interface MetricComparison {

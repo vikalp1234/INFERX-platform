@@ -108,3 +108,21 @@ describe("demo protocol data and percentiles", () => {
     expect(same.warnings).not.toContain("protocol version differs between the two benchmarks");
   });
 });
+
+describe("demo resources", () => {
+  it("returns a labelled synthetic snapshot", async () => {
+    const snap = await api.getSystemResources();
+    expect(snap.source).toBe("demo");
+    expect(snap.gpu).toBe("not captured");
+    expect(snap.note).toMatch(/synthetic/i);
+    expect(snap.cpuCount).toBeGreaterThan(0);
+  });
+  it("gives demo records demo resource summaries, with one legacy record left without", async () => {
+    const page = await api.listBenchmarks({ limit: 50, offset: 0 });
+    const withResources = page.items.filter((b) => b.resources !== null);
+    const without = page.items.filter((b) => b.resources === null);
+    expect(withResources.length).toBeGreaterThanOrEqual(2);
+    expect(without.map((b) => b.benchmarkId)).toContain("demo-bench-3");
+    for (const b of withResources) expect(b.resources?.gpu).toBe("not captured");
+  });
+});

@@ -273,3 +273,81 @@ describe("protocol fields and percentiles", () => {
     expect(r.summaries.ttft_ms.outliers).toBeNull();
   });
 });
+
+const resourcesBody = {
+  interval_ms: 200,
+  samples: 7,
+  process_cpu_percent_mean: 105.5,
+  process_cpu_percent_max: 190.3,
+  process_rss_mb_start: 900.5,
+  process_rss_mb_max: 1010,
+  process_rss_mb_end: 1005.8,
+  system_cpu_percent_mean: null,
+  system_ram_total_mb: 16384,
+  system_ram_available_mb_min: 4096.5,
+  cpu_count: 8,
+  gpu: "not captured",
+  error: "RuntimeError",
+};
+
+describe("benchmark resources", () => {
+  it("maps the full resource summary", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/bench-1`, () => HttpResponse.json({ ...benchmarkBody, resources: resourcesBody })));
+    expect((await api.getBenchmark("bench-1")).resources).toEqual({
+      intervalMs: 200,
+      samples: 7,
+      processCpuPercentMean: 105.5,
+      processCpuPercentMax: 190.3,
+      processRssMbStart: 900.5,
+      processRssMbMax: 1010,
+      processRssMbEnd: 1005.8,
+      systemCpuPercentMean: null,
+      systemRamTotalMb: 16384,
+      systemRamAvailableMbMin: 4096.5,
+      cpuCount: 8,
+      gpu: "not captured",
+      error: "RuntimeError",
+    });
+  });
+  it("treats null, absent and malformed resources as null (older server, inferx-bench-1 records)", async () => {
+    for (const resources of [null, undefined, "x", [], { samples: "many" }]) {
+      server.use(http.get(`${BASE}/v1/benchmarks/bench-1`, () => HttpResponse.json({ ...benchmarkBody, resources })));
+      expect((await api.getBenchmark("bench-1")).resources).toBeNull();
+    }
+  });
+});
+
+describe("getSystemResources", () => {
+  const body = {
+    taken_at: "2026-12-14T09:30:00.250Z",
+    process: { cpu_percent: 12.3, rss_mb: 300, threads: 4 },
+    system: { cpu_count: 8, cpu_percent: 5, ram_total_mb: 16000, ram_available_mb: 800 },
+    gpu: "not captured",
+    provenance: "measured",
+    note: "Point-in-time snapshot; CPU percentages are averaged over a short 0.1 s window.",
+  };
+  it("maps the endpoint shape and marks it live", async () => {
+    server.use(http.get(`${BASE}/v1/system/resources`, () => HttpResponse.json(body)));
+    expect(await api.getSystemResources()).toEqual({
+      takenAt: new Date("2026-12-14T09:30:00.250Z"),
+      processCpuPercent: 12.3,
+      processRssMb: 300,
+      processThreads: 4,
+      cpuCount: 8,
+      systemCpuPercent: 5,
+      ramTotalMb: 16000,
+      ramAvailableMb: 800,
+      gpu: "not captured",
+      note: body.note,
+      source: "live",
+    });
+  });
+  it("surfaces 503 resources_unavailable as an ApiError with the request id", async () => {
+    server.use(http.get(`${BASE}/v1/system/resources`, () => HttpResponse.json(errorBody("resources_unavailable", "resource readings unavailable", "rid-9"), { status: 503 })));
+    await expect(api.getSystemResources()).rejects.toMatchObject({ code: "resources_unavailable", status: 503, requestId: "rid-9" });
+  });
+  it("rejects a malformed body", async () => {
+    server.use(http.get(`${BASE}/v1/system/resources`, () => HttpResponse.json({ nope: true })));
+    await expect(api.getSystemResources()).rejects.toBeInstanceOf(ApiError);
+  });
+});
