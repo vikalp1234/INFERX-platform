@@ -14,6 +14,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 
+from app.application.dto.experiment_tag import ExperimentTag
 from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.environment_probe import EnvironmentProbePort
@@ -111,6 +112,7 @@ class RunBenchmark:
         label: str | None,
         cancel: threading.Event | None = None,
         on_progress: Callable[[int, int], None] | None = None,
+        tag: ExperimentTag | None = None,
     ) -> BenchmarkRecord:
         """Run the benchmark. A set ``cancel`` event stops it before the next generation and
         stores the partial record as ``cancelled``."""
@@ -164,6 +166,11 @@ class RunBenchmark:
                 prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
                 prompt_chars=len(prompt),
                 resources=None if window is None else window.summary(),
+                experiment_id=None if tag is None else tag.experiment_id,
+                experiment_run_id=None if tag is None else tag.run_id,
+                point_index=None if tag is None else tag.point_index,
+                point_label=None if tag is None else tag.point_label,
+                kv_cache_estimate_bytes=None if tag is None else tag.kv_cache_estimate_bytes,
             )
         self._repository.add(record)
         return record

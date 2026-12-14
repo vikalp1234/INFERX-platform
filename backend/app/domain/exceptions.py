@@ -105,3 +105,33 @@ class ResourcesUnavailableError(InferxError):
     """The machine could not be read; details are intentionally not exposed."""
 
     code = "resources_unavailable"
+
+
+class InvalidExperimentError(InferxError):
+    """The experiment definition or sweep request is outside allowed bounds."""
+
+    code = "invalid_request"
+
+
+class ExperimentNotFoundError(InferxError):
+    """No stored experiment with the given ID."""
+
+    code = "experiment_not_found"
+
+
+class ExperimentRunNotFoundError(InferxError):
+    """No stored experiment run with the given ID."""
+
+    code = "experiment_run_not_found"
+
+
+class PromptHashMismatchError(InferxError):
+    """The supplied prompt is not the one the experiment was defined with."""
+
+    code = "prompt_hash_mismatch"
+
+
+class ExperimentRunningError(InferxError):
+    """The experiment has an active run and cannot be changed or deleted."""
+
+    code = "experiment_running"

@@ -189,6 +189,11 @@ class BenchmarkResponse(BaseModel):
     prompt_chars: int | None
     resources: ResourceSummaryResponse | None
     percentile_method: str
+    experiment_id: str | None = None
+    experiment_run_id: str | None = None
+    point_index: int | None = None
+    point_label: str | None = None
+    kv_cache_estimate_bytes: int | None = None  # derived from model config, never measured
 
 
 class BenchmarkListResponse(BaseModel):
@@ -235,3 +240,94 @@ class SystemResourcesResponse(BaseModel):
     gpu: Literal["not captured"]
     provenance: Literal["measured"]
     note: str
+
+
+class ExperimentRequest(_Request):
+    name: str
+    question: str
+    kind: Literal["repeat", "context_sweep"]
+    prompt: str | None = None  # repeat only; hashed and discarded
+    sweep_targets: list[int] | None = None  # context_sweep only
+    warmup_runs: int = 1
+    measured_runs: int = 20
+    max_new_tokens: int | None = None  # default 64 (repeat) / 16 (context_sweep)
+    temperature: float = 0.0
+    top_k: int | None = None
+    top_p: float | None = None
+    repetition_penalty: float = 1.0
+    seed: int | None = None
+
+    def to_config(self) -> GenerationConfig:
+        default = 16 if self.kind == "context_sweep" else 64
+        return GenerationConfig(
+            max_new_tokens=self.max_new_tokens if self.max_new_tokens is not None else default,
+            temperature=self.temperature,
+            top_k=self.top_k,
+            top_p=self.top_p,
+            repetition_penalty=self.repetition_penalty,
+            seed=self.seed,
+        )
+
+
+class ExperimentResponse(BaseModel):
+    experiment_id: str
+    name: str
+    question: str
+    kind: str
+    created_at: datetime
+    warmup_runs: int
+    measured_runs: int
+    config: dict[str, Any]
+    prompt_sha256: str | None
+    prompt_chars: int | None
+    sweep_targets: list[int] | None
+    sweep_filler: str | None
+    sweep_filler_version: str | None
+
+
+class ExperimentListResponse(BaseModel):
+    items: list[ExperimentResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class ExperimentRunRequest(_Request):
+    prompt: str | None = None  # required for repeat experiments, forbidden for sweeps
+
+
+class ExperimentRunResponse(BaseModel):
+    run_id: str
+    experiment_id: str
+    created_at: datetime
+    finished_at: datetime | None
+    status: str
+    error_code: str | None
+    points_planned: int
+    points_done: int
+
+
+class ExperimentRunListResponse(BaseModel):
+    items: list[ExperimentRunResponse]
+
+
+class KvCacheEstimateResponse(BaseModel):
+    bytes: int
+    provenance: Literal["derived"] = "derived"
+
+
+class ExperimentPointResponse(BaseModel):
+    point_index: int
+    label: str
+    target_prompt_tokens: int | None
+    early_stop_runs: int
+    kv_cache_estimate: KvCacheEstimateResponse | None
+    benchmark: BenchmarkResponse
+
+
+class ExperimentResultsResponse(BaseModel):
+    experiment: ExperimentResponse
+    run: ExperimentRunResponse
+    points: list[ExperimentPointResponse]
+    warnings: list[str]
+    percentile_method: str

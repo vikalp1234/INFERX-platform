@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import dataclasses
 import logging
 from collections.abc import Callable
@@ -16,7 +18,8 @@ logger = logging.getLogger(__name__)
 
 _FIELDS = (
     "benchmark_id created_at label status error_code model_id revision prompt_tokens "
-    "warmup_runs measured_runs source protocol_version prompt_sha256 prompt_chars"
+    "warmup_runs measured_runs source protocol_version prompt_sha256 prompt_chars "
+    "experiment_id experiment_run_id point_index point_label kv_cache_estimate_bytes"
 ).split()
 
 
@@ -91,6 +94,28 @@ class SqlAlchemyBenchmarkRepository:
         try:
             with self._sessions() as session:
                 return [_to_record(row) for row in session.scalars(stmt)]
+        except SQLAlchemyError as exc:
+            raise self._unavailable(exc) from exc
+
+    def list_for_run(self, experiment_run_id: str) -> list[BenchmarkRecord]:
+        stmt = (
+            select(BenchmarkRunRow)
+            .where(BenchmarkRunRow.experiment_run_id == experiment_run_id)
+            .order_by(BenchmarkRunRow.point_index.asc(), BenchmarkRunRow.benchmark_id.asc())
+        )
+        try:
+            with self._sessions() as session:
+                return [_to_record(row) for row in session.scalars(stmt)]
+        except SQLAlchemyError as exc:
+            raise self._unavailable(exc) from exc
+
+    def delete_for_experiment(self, experiment_id: str) -> int:
+        try:
+            with self._sessions() as session, session.begin():
+                result = session.execute(
+                    delete(BenchmarkRunRow).where(BenchmarkRunRow.experiment_id == experiment_id)
+                )
+                return int(result.rowcount or 0)
         except SQLAlchemyError as exc:
             raise self._unavailable(exc) from exc
 

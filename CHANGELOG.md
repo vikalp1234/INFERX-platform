@@ -18,6 +18,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Migration 0004 (nullable `resources` JSON column; older rows stay valid).
 - New dependency: `psutil` (BSD-3-Clause). Evidence: [docs/v2.0.0-b-verification.md](docs/v2.0.0-b-verification.md).
 
+### Added (v2.0.0 line, Plan C: experiments, context sweeps and reports; API only)
+- Saved **experiments** (`/v1/experiments`): `repeat` (one prompt measured repeatedly; only its SHA-256 and length are stored) or `context_sweep` (the same measurement at 1..7 prompt lengths from 16, 32, 64, 128, 256, 512 and 768 tokens, using deterministic synthetic prompts rebuilt from a stored recipe).
+- Background **experiment runs** (`/v1/experiments/{id}/runs`, `/v1/experiment-runs/{run_id}`, cancel): points run sequentially as ordinary `inferx-bench-2` records tagged with the experiment, run, point index and label; cancel keeps the partial point, a failed point stops the run, a restart marks orphaned runs `failed` / `interrupted`. One run at a time across experiment runs and benchmark jobs.
+- **Results** (`/v1/experiments/{id}/results`) with early-stop counts, a derived (never measured) KV-cache estimate per sweep point and fixed-text comparability warnings, and methodology-first **reports** (`/v1/experiments/{id}/report?format=md|html`; the HTML is self-contained with every dynamic string escaped and no scripts).
+- Benchmark responses gain additive `experiment_id`, `experiment_run_id`, `point_index`, `point_label`, `kv_cache_estimate_bytes` (all `null` for ordinary benchmarks). New error codes `experiment_not_found`, `experiment_run_not_found`, `prompt_hash_mismatch`, `experiment_running`.
+- Migration 0005 (two tables, five nullable columns on `benchmark_runs`). No new dependency. Evidence: [docs/v2.0.0-c-verification.md](docs/v2.0.0-c-verification.md). The experiments UI follows in Plan D.
+
 ### Changed
 - New benchmarks record `protocol_version` `inferx-bench-2` (was `inferx-bench-1`); the limitations list gains a sampling line. Comparing across versions shows the existing "protocol version differs" warning.
 - `measured_runs` may be up to 200 (was 20).

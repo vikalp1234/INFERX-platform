@@ -15,6 +15,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from app.application.dto.benchmark_job import JobStatus, JobView
+from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.domain.exceptions import (
     BenchmarkJobNotFoundError,
@@ -63,7 +64,9 @@ class BenchmarkJobs:
         runner: RunBenchmark,
         max_retained: int = 20,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        slot: ExclusiveJobSlot | None = None,
     ) -> None:
+        self._slot = slot or ExclusiveJobSlot()
         self._runner = runner
         self._max_retained = max_retained
         self._clock = clock
@@ -80,18 +83,22 @@ class BenchmarkJobs:
     ) -> JobView:
         self._runner.validate(prompt, config, warmup_runs, measured_runs, label)
         with self._lock:
-            if any(job.active for job in self._jobs.values()):
+            if not self._slot.try_acquire():
                 raise OverloadedError("a benchmark is already running")
             job = _Job(uuid.uuid4().hex, self._clock(), label, measured_runs)
             self._jobs[job.job_id] = job
             self._evict()
-        thread = threading.Thread(
-            target=self._work,
-            args=(job, prompt, config, warmup_runs, measured_runs, label),
-            name="inferx-benchmark-job",
-            daemon=True,
-        )
-        thread.start()
+        try:
+            thread = threading.Thread(
+                target=self._work,
+                args=(job, prompt, config, warmup_runs, measured_runs, label),
+                name="inferx-benchmark-job",
+                daemon=True,
+            )
+            thread.start()
+        except BaseException:
+            self._slot.release()
+            raise
         return job.view()
 
     def get(self, job_id: str) -> JobView:
@@ -149,6 +156,7 @@ class BenchmarkJobs:
         label: str | None,
     ) -> None:
         job.status = "running"
+        final: JobStatus = "failed"
 
         def progress(done: int, _total: int) -> None:
             job.completed = done
@@ -159,17 +167,21 @@ class BenchmarkJobs:
             )
             job.benchmark_id = record.benchmark_id
             job.error_code = record.error_code
-            job.status = record.status
+            final = record.status
         except RequestCancelledError:
-            job.status = "cancelled"  # cancelled while still queued for the model
+            final = "cancelled"  # cancelled while still queued for the model
         except ModelNotLoadedError:
-            job.error_code, job.status = "model_not_loaded", "failed"
+            job.error_code = "model_not_loaded"
         except OverloadedError:
-            job.error_code, job.status = "overloaded", "failed"
+            job.error_code = "overloaded"
         except Exception as exc:
             logger.error("benchmark_job_failed", extra={"error_type": type(exc).__name__})
-            job.error_code, job.status = getattr(exc, "code", "internal_error"), "failed"
+            job.error_code = getattr(exc, "code", "internal_error")
         finally:
+            # Free the slot before the job reads as finished, so a client that sees the
+            # terminal status can always start the next job.
+            self._slot.release()
+            job.status = final
             job.done.set()
             with self._lock:
                 self._evict()

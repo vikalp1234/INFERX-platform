@@ -116,3 +116,47 @@ class BenchmarkRepositoryContract:
         assert repo.count() == 1
         assert repo.delete("b1") is True and repo.delete("b1") is False
         assert repo.count() == 0 and repo.get("b1") is None
+
+    def test_roundtrip_experiment_tags_full_and_none(self, repo):
+        tagged = make_benchmark(
+            "bt",
+            experiment_id="e1",
+            experiment_run_id="r1",
+            point_index=2,
+            point_label="context=256 tokens",
+            kv_cache_estimate_bytes=123456,
+        )
+        plain = make_benchmark("bp2", offset_s=1)
+        repo.add(tagged)
+        repo.add(plain)
+        assert repo.get("bt") == tagged
+        got = repo.get("bp2")
+        assert (got.experiment_id, got.experiment_run_id, got.point_index) == (None, None, None)
+        assert (got.point_label, got.kv_cache_estimate_bytes) == (None, None)
+
+    def test_list_for_run_is_ordered_by_point_index(self, repo):
+        for index in (2, 0, 1):
+            repo.add(
+                make_benchmark(
+                    f"p{index}",
+                    offset_s=index,
+                    experiment_id="e1",
+                    experiment_run_id="r1",
+                    point_index=index,
+                    point_label=f"point {index}",
+                )  # fmt: skip
+            )
+        repo.add(make_benchmark("other", experiment_id="e1", experiment_run_id="r2", point_index=0))
+        repo.add(make_benchmark("plain", offset_s=3))
+        assert [r.benchmark_id for r in repo.list_for_run("r1")] == ["p0", "p1", "p2"]
+        assert repo.list_for_run("nope") == []
+
+    def test_delete_for_experiment_removes_only_its_records(self, repo):
+        repo.add(make_benchmark("a", experiment_id="e1", experiment_run_id="r1", point_index=0))
+        repo.add(make_benchmark("b", experiment_id="e1", experiment_run_id="r2", point_index=0))
+        repo.add(make_benchmark("c", experiment_id="e2", experiment_run_id="r3", point_index=0))
+        repo.add(make_benchmark("plain"))
+        assert repo.delete_for_experiment("e1") == 2
+        assert repo.get("a") is None and repo.get("b") is None
+        assert repo.get("c") is not None and repo.get("plain") is not None
+        assert repo.delete_for_experiment("e1") == 0

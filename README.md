@@ -20,6 +20,7 @@ INFERX is an open-source engineering platform to understand, inspect, measure, c
 | Core learning platform (all of the above) | v1.0 | RELEASED (v1.0.0) |
 | Statistics and benchmark protocol: percentiles with minimum-sample rules, prompt hash, 200-run cap (v2.0.0 line, plan A, untagged) | v2.0 (plan A) | IMPLEMENTED (see [evidence](docs/v2.0.0-a-verification.md)) |
 | Resource capture during benchmarks and a system snapshot: process/machine CPU and memory, GPU explicitly not captured (v2.0.0 line, plan B, untagged) | v2.0 (plan B) | IMPLEMENTED (see [evidence](docs/v2.0.0-b-verification.md)) |
+| Experiments, context-length sweeps and reports through the API: deterministic synthetic prompts, background runs with cancel and recovery, results with early-stop flags and a derived KV estimate, Markdown and HTML reports (v2.0.0 line, plan C, untagged; no UI yet) | v2.0 (plan C) | IMPLEMENTED (see [evidence](docs/v2.0.0-c-verification.md) and [architecture](docs/architecture/v2.0.0-experiments.md)) |
 | Load/unload timeouts, graceful shutdown, cancellable benchmark jobs, queued-disconnect handling (v1.1.0 candidate, untagged) | v1.1 | IMPLEMENTED (see [evidence](docs/v1.1.0-verification.md)) |
 | Repeatable benchmarks | v2.0 | PLANNED |
 | Multi-engine adapters | v3.0 | PLANNED |
@@ -58,7 +59,7 @@ curl -N -X POST http://127.0.0.1:8000/v1/generate/stream \
   -d '{"prompt": "The capital of France is", "max_new_tokens": 16}'
 ```
 
-Routes: `GET /health`, `GET /v1/model`, `POST /v1/model/load|unload` (off by default), `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`, `GET|DELETE /v1/runs`, `/v1/benchmarks` (including background `/v1/benchmarks/jobs`) and `GET /v1/system/resources`. See the [API reference](docs/api.md).
+Routes: `GET /health`, `GET /v1/model`, `POST /v1/model/load|unload` (off by default), `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`, `GET|DELETE /v1/runs`, `/v1/benchmarks` (including background `/v1/benchmarks/jobs`), `/v1/experiments` (saved experiments, background runs, results and reports) and `GET /v1/system/resources`. See the [API reference](docs/api.md).
 
 ## Frontend and the full app (v1.0.0 line)
 

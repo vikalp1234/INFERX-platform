@@ -323,3 +323,21 @@ def test_a_200_run_benchmark_with_sampling_leaves_no_sampler_thread():
     rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 0, 200, None)
     assert rec.status == "completed" and rec.resources is not None
     assert sampler_threads() == []
+
+
+def test_experiment_tag_is_copied_onto_the_record():
+    from app.application.dto.experiment_tag import ExperimentTag
+
+    uc, _, _, _, repo = make()
+    tag = ExperimentTag("e1", "r1", 2, "context=64 tokens", 4096)
+    rec = uc.execute("hello world", GenerationConfig(max_new_tokens=3), 0, 1, None, tag=tag)
+    assert (rec.experiment_id, rec.experiment_run_id, rec.point_index) == ("e1", "r1", 2)
+    assert (rec.point_label, rec.kv_cache_estimate_bytes) == ("context=64 tokens", 4096)
+    assert repo.get(rec.benchmark_id) == rec
+
+
+def test_without_a_tag_the_experiment_fields_are_none():
+    uc, *_ = make()
+    rec = run(uc)
+    assert (rec.experiment_id, rec.experiment_run_id, rec.point_index) == (None, None, None)
+    assert (rec.point_label, rec.kv_cache_estimate_bytes) == (None, None)
