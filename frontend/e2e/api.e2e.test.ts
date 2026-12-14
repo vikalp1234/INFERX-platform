@@ -367,3 +367,124 @@ describe("resources (real psutil probe, fake model)", () => {
     }
   });
 });
+
+// Experiments have no frontend adapter until Plan D, so these use plain fetch against the real API.
+describe("experiments (plain fetch, fake model)", () => {
+  const base = inject("baseUrl");
+  const EXPERIMENT_PROMPT = `${PROMPT_MARKER} experiment prompt`;
+
+  type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  type Point = { label: string; benchmark: { prompt_tokens: number } };
+
+  async function call(method: string, path: string, body?: unknown) {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    return { status: response.status, text, headers: response.headers, json: () => JSON.parse(text) as Json };
+  }
+
+  async function finish(runId: string) {
+    for (let i = 0; i < 200; i += 1) {
+      const run = (await call("GET", `/v1/experiment-runs/${runId}`)).json();
+      if (run.status !== "running") return run;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("experiment run did not finish");
+  }
+
+  const repeat = (over: Record<string, unknown> = {}) => ({
+    name: "e2e-repeat", question: "Is it stable?", kind: "repeat", prompt: EXPERIMENT_PROMPT,
+    warmup_runs: 0, measured_runs: 3, max_new_tokens: 3, ...over,
+  });
+  const sweep = (over: Record<string, unknown> = {}) => ({
+    name: "e2e-sweep", question: "Context cost?", kind: "context_sweep", sweep_targets: [64, 16],
+    warmup_runs: 0, measured_runs: 3, ...over,
+  });
+
+  it("loads the model", async () => {
+    await waitIdle();
+    expect(await api.loadModel()).toMatchObject({ state: "ready" });
+  });
+
+  it("creates a repeat experiment, rejects a wrong prompt, runs it and reads results and both reports", async () => {
+    const created = await call("POST", "/v1/experiments", repeat());
+    expect(created.status).toBe(201);
+    expect(created.text).not.toContain(PROMPT_MARKER);
+    const experiment = created.json();
+    expect(experiment.prompt_sha256).toMatch(/^[0-9a-f]{64}$/);
+    const runsUrl = `/v1/experiments/${experiment.experiment_id}/runs`;
+
+    const wrong = await call("POST", runsUrl, { prompt: `${PROMPT_MARKER} something else` });
+    expect(wrong.status).toBe(422);
+    expect(wrong.json().error.code).toBe("prompt_hash_mismatch");
+    expect(wrong.text).not.toContain(PROMPT_MARKER);
+    expect((await call("GET", runsUrl)).json().items).toHaveLength(0);
+
+    const started = await call("POST", runsUrl, { prompt: EXPERIMENT_PROMPT });
+    expect(started.status).toBe(202);
+    const run = await finish(started.json().run_id);
+    expect(run).toMatchObject({ status: "completed", points_done: 1, error_code: null });
+
+    const results = (await call("GET", `/v1/experiments/${experiment.experiment_id}/results`)).json();
+    expect(results.points).toHaveLength(1);
+    expect(results.points[0].benchmark).toMatchObject({ protocol_version: "inferx-bench-2", experiment_id: experiment.experiment_id });
+    expect(results.points[0].benchmark.observations).toHaveLength(3);
+    expect(results.points[0].kv_cache_estimate).toBeNull();
+
+    const md = await call("GET", `/v1/experiments/${experiment.experiment_id}/report?format=md`);
+    const html = await call("GET", `/v1/experiments/${experiment.experiment_id}/report?format=html`);
+    expect(md.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(html.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    for (const body of [md.text, html.text]) {
+      expect(body).toContain("Methodology");
+      expect(body).toContain("inferx-bench-2");
+      expect(body).not.toContain(PROMPT_MARKER);
+    }
+    expect(html.text).not.toMatch(/<script/i);
+  });
+
+  it("runs a context sweep: ordered points, observed tokens, derived KV bytes, reports", async () => {
+    const experiment = (await call("POST", "/v1/experiments", sweep())).json();
+    expect(experiment.sweep_targets).toEqual([16, 64]);
+    const run = await finish((await call("POST", `/v1/experiments/${experiment.experiment_id}/runs`, {})).json().run_id);
+    expect(run).toMatchObject({ status: "completed", points_planned: 2, points_done: 2 });
+    const results = (await call("GET", `/v1/experiments/${experiment.experiment_id}/results`)).json();
+    expect((results.points as Point[]).map((p) => p.label)).toEqual(["context=16 tokens", "context=64 tokens"]);
+    expect((results.points as Point[]).map((p) => p.benchmark.prompt_tokens)).toEqual([16, 64]);
+    for (const point of results.points) {
+      expect(point.kv_cache_estimate.provenance).toBe("derived");
+      expect(point.kv_cache_estimate.bytes).toBeGreaterThan(0);
+    }
+    expect(results.warnings).toEqual([]);
+    const md = await call("GET", `/v1/experiments/${experiment.experiment_id}/report`);
+    expect(md.status).toBe(200);
+    expect(md.text).toContain("derived");
+  });
+
+  it("cancels a long sweep with partial results, refuses delete while running, then deletes", async () => {
+    const experiment = (await call("POST", "/v1/experiments", sweep({ measured_runs: 60 }))).json();
+    const id = experiment.experiment_id;
+    const started = (await call("POST", `/v1/experiments/${id}/runs`, {})).json();
+    expect((await call("POST", `/v1/experiments/${id}/runs`, {})).status).toBe(429);
+    const blocked = await call("DELETE", `/v1/experiments/${id}`);
+    expect(blocked.status).toBe(409);
+    expect(blocked.json().error.code).toBe("experiment_running");
+    await new Promise((r) => setTimeout(r, 400));
+    expect((await call("POST", `/v1/experiment-runs/${started.run_id}/cancel`)).status).toBe(200);
+    const run = await finish(started.run_id);
+    expect(run.status).toBe("cancelled");
+    const results = (await call("GET", `/v1/experiments/${id}/results`)).json();
+    expect(results.points[0].benchmark.status).toBe("cancelled");
+    expect(results.points[0].benchmark.observations.length).toBeGreaterThan(0);
+    expect(results.points[0].benchmark.observations.length).toBeLessThan(60);
+    expect((await call("GET", `/v1/experiments/${id}/report?format=html`)).status).toBe(200);
+    await waitIdle();
+    expect((await call("DELETE", `/v1/experiments/${id}`)).status).toBe(204);
+    const gone = await call("GET", `/v1/experiments/${id}`);
+    expect(gone.status).toBe(404);
+    expect(gone.json().error.code).toBe("experiment_not_found");
+  });
+});
