@@ -7,12 +7,18 @@ from app.adapters.outbound.inference.transformers_adapter import TransformersInf
 from app.adapters.outbound.persistence.sqlalchemy_benchmark_repository import (
     SqlAlchemyBenchmarkRepository,
 )
+from app.adapters.outbound.persistence.sqlalchemy_experiment_repository import (
+    SqlAlchemyExperimentRepository,
+)
 from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
+from app.application.ports.outbound.experiment_repository import ExperimentRepository
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.resource_probe import ResourceProbePort
 from app.application.ports.outbound.run_repository import RunRepository
 from app.application.services.benchmark_jobs import BenchmarkJobs
+from app.application.services.exclusive_job_slot import ExclusiveJobSlot
+from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.services.resource_sampler import ResourceSampler
@@ -20,8 +26,10 @@ from app.application.services.run_recorder import RunRecorder
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
+from app.application.use_cases.experiment_catalog import ExperimentCatalog
 from app.application.use_cases.export_benchmark import ExportBenchmark
 from app.application.use_cases.generate_text import GenerateText
+from app.application.use_cases.get_experiment_results import GetExperimentResults
 from app.application.use_cases.get_model_status import GetModelStatus
 from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.load_model import LoadModel
@@ -65,6 +73,9 @@ class Container:
     export_benchmark: ExportBenchmark
     benchmark_jobs: BenchmarkJobs
     get_resource_snapshot: GetResourceSnapshot
+    experiment_catalog: ExperimentCatalog
+    experiment_runs: ExperimentRuns
+    get_experiment_results: GetExperimentResults
     dispose: Callable[[], None] = _noop
 
     def shutdown(self, grace_s: float) -> None:
@@ -72,10 +83,14 @@ class Container:
         gate to drain, unload the model if idle and dispose the engine. Never raises."""
         logger.info("shutdown_started")
         self.benchmark_jobs.cancel_all()
+        self.experiment_runs.cancel_all()
         self.stream_generation.cancel_all()
         deadline = time.monotonic() + grace_s
         while time.monotonic() < deadline and (
-            self.gate.running > 0 or self.gate.waiting > 0 or not self.benchmark_jobs.wait_idle(0)
+            self.gate.running > 0
+            or self.gate.waiting > 0
+            or not self.benchmark_jobs.wait_idle(0)
+            or not self.experiment_runs.wait_idle(0)
         ):
             time.sleep(0.02)
         if self.lifecycle.state is ModelState.READY:
@@ -96,16 +111,18 @@ def build_container(
     run_repository: RunRepository | None = None,
     benchmark_repository: BenchmarkRepository | None = None,
     resource_probe: ResourceProbePort | None = None,
+    experiment_repository: ExperimentRepository | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
     execution = execution or TransformersInferenceAdapter(device=settings.device)
     dispose: Callable[[], None] = _noop
-    if run_repository is None or benchmark_repository is None:
+    if run_repository is None or benchmark_repository is None or experiment_repository is None:
         engine = build_engine(settings.database_url)
         dispose = engine.dispose
         sessions = build_session_factory(engine)
         run_repository = run_repository or SqlAlchemyRunRepository(sessions)
         benchmark_repository = benchmark_repository or SqlAlchemyBenchmarkRepository(sessions)
+        experiment_repository = experiment_repository or SqlAlchemyExperimentRepository(sessions)
     recorder = RunRecorder(
         run_repository, SystemEnvironmentProbe(settings.device), settings.to_model_spec()
     )
@@ -129,6 +146,23 @@ def build_container(
         settings.to_model_spec(),
         sampler=ResourceSampler(resource_probe, settings.resource_sample_interval_ms),
     )
+    slot = ExclusiveJobSlot()
+    experiment_runs: ExperimentRuns  # assigned below; the catalog only needs its is_active
+    experiment_catalog = ExperimentCatalog(
+        experiment_repository,
+        benchmark_repository,
+        lambda experiment_id: experiment_runs.is_active(experiment_id),
+        limits,
+    )
+    experiment_runs = ExperimentRuns(
+        experiment_catalog,
+        experiment_repository,
+        run_benchmark,
+        EstimateKvCache(execution),
+        lambda text: execution.tokenize(text).count,
+        limits,
+        slot,
+    )
     return Container(
         settings=settings,
         execution=execution,
@@ -149,7 +183,10 @@ def build_container(
         benchmark_history=BenchmarkHistory(benchmark_repository),
         compare_benchmarks=CompareBenchmarks(benchmark_repository),
         export_benchmark=ExportBenchmark(benchmark_repository),
-        benchmark_jobs=BenchmarkJobs(run_benchmark),
+        benchmark_jobs=BenchmarkJobs(run_benchmark, slot=slot),
         get_resource_snapshot=GetResourceSnapshot(resource_probe),
+        experiment_catalog=experiment_catalog,
+        experiment_runs=experiment_runs,
+        get_experiment_results=GetExperimentResults(experiment_repository, benchmark_repository),
         dispose=dispose,
     )

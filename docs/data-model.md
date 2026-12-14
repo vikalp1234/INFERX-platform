@@ -55,6 +55,48 @@ erDiagram
 
 Summaries and percentiles are computed from `observations` on read; they are not stored (migration 0003 added the three protocol fields and migration 0004 the nullable `resources` summary, so older rows stay valid; only the summary is stored, never a resource time series). Like `inference_runs`, the table holds no prompt text, generated text or token IDs.
 
+## Experiments (v2.0.0 Plan C, migration 0005)
+
+```mermaid
+erDiagram
+  experiments ||--o{ experiment_runs : "has runs"
+  experiment_runs ||--o{ benchmark_runs : "produces points"
+  experiments {
+    string experiment_id PK "server-generated uuid4 hex"
+    string name "validated"
+    string question "1..500 chars, user text (escaped in reports)"
+    string kind "repeat | context_sweep"
+    datetime created_at "UTC"
+    int warmup_runs
+    int measured_runs
+    json config "generation config (greedy for sweeps)"
+    string prompt_sha256 "repeat only; the text is never stored"
+    int prompt_chars "repeat only"
+    json sweep_targets "sweep only, ascending"
+    string sweep_filler "sweep only: the recipe, not a stored prompt"
+    string sweep_filler_version "sweep-filler-1"
+  }
+  experiment_runs {
+    string run_id PK
+    string experiment_id "indexed"
+    datetime created_at
+    datetime finished_at "null while running"
+    string status "running | completed | failed | cancelled"
+    string error_code "e.g. interrupted, inference_failed"
+    int points_planned
+    int points_done "completed points"
+  }
+  benchmark_runs {
+    string experiment_id "null for ordinary benchmarks, indexed"
+    string experiment_run_id "indexed"
+    int point_index
+    string point_label "repeat | context=N tokens"
+    int kv_cache_estimate_bytes "DERIVED from model config, never measured"
+  }
+```
+
+Relations are logical (no foreign keys), so deleting an experiment is done in code: its run rows and its point records go together, ordinary benchmarks stay. The five new `benchmark_runs` columns are nullable, so earlier rows stay valid. Experiments hold no prompt text: a repeat experiment keeps a hash and a length, a sweep keeps its recipe.
+
 ## What is not stored
 
 No prompt text, no generated text, no token IDs. Only counts, configuration, timings and the environment. Prompt retention would be an explicit opt-in (not implemented). To delete data: `DELETE /v1/runs/{request_id}` or remove the SQLite file (and its `-wal`/`-shm` companions).

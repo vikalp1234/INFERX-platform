@@ -22,7 +22,7 @@ from app.domain.benchmarks.statistics import PERCENTILE_METHOD
 benchmarks_router = APIRouter(prefix="/v1")
 
 
-def _benchmark(record: BenchmarkRecord) -> BenchmarkResponse:
+def benchmark_response(record: BenchmarkRecord) -> BenchmarkResponse:
     return BenchmarkResponse(
         benchmark_id=record.benchmark_id,
         created_at=record.created_at,
@@ -53,6 +53,11 @@ def _benchmark(record: BenchmarkRecord) -> BenchmarkResponse:
         prompt_chars=record.prompt_chars,
         resources=_resources(record.resources),
         percentile_method=PERCENTILE_METHOD,
+        experiment_id=record.experiment_id,
+        experiment_run_id=record.experiment_run_id,
+        point_index=record.point_index,
+        point_label=record.point_label,
+        kv_cache_estimate_bytes=record.kv_cache_estimate_bytes,
     )
 
 
@@ -91,11 +96,11 @@ def _comparison(c: BenchmarkComparison) -> ComparisonResponse:
 
 
 @benchmarks_router.post("/benchmarks", response_model=BenchmarkResponse)
-def run_benchmark(body: BenchmarkRequest, deps: Deps) -> BenchmarkResponse:
+def runbenchmark_response(body: BenchmarkRequest, deps: Deps) -> BenchmarkResponse:
     record = deps.run_benchmark.execute(
         body.prompt, body.to_config(), body.warmup_runs, body.measured_runs, body.label
     )
-    return _benchmark(record)
+    return benchmark_response(record)
 
 
 @benchmarks_router.get("/benchmarks", response_model=BenchmarkListResponse)
@@ -106,7 +111,10 @@ def list_benchmarks(
 ) -> BenchmarkListResponse:
     page = deps.benchmark_history.list(limit, offset)
     return BenchmarkListResponse(
-        items=[_benchmark(r) for r in page.items], total=page.total, limit=limit, offset=offset
+        items=[benchmark_response(r) for r in page.items],
+        total=page.total,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -117,12 +125,12 @@ def compare_benchmarks(a: str, b: str, deps: Deps) -> ComparisonResponse:
 
 
 @benchmarks_router.get("/benchmarks/{benchmark_id}", response_model=BenchmarkResponse)
-def get_benchmark(benchmark_id: str, deps: Deps) -> BenchmarkResponse:
-    return _benchmark(deps.benchmark_history.get(benchmark_id))
+def getbenchmark_response(benchmark_id: str, deps: Deps) -> BenchmarkResponse:
+    return benchmark_response(deps.benchmark_history.get(benchmark_id))
 
 
 @benchmarks_router.get("/benchmarks/{benchmark_id}/export", response_model=None)
-def export_benchmark(
+def exportbenchmark_response(
     benchmark_id: str, deps: Deps, format: Literal["csv", "json"] = "json"
 ) -> Response | dict[str, object]:
     if format == "csv":
@@ -136,6 +144,6 @@ def export_benchmark(
 
 
 @benchmarks_router.delete("/benchmarks/{benchmark_id}", status_code=204)
-def delete_benchmark(benchmark_id: str, deps: Deps) -> Response:
+def deletebenchmark_response(benchmark_id: str, deps: Deps) -> Response:
     deps.benchmark_history.delete(benchmark_id)
     return Response(status_code=204)

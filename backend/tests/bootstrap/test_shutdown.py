@@ -11,6 +11,7 @@ from app.domain.models.lifecycle import ModelState
 from app.infrastructure.config.settings import Settings
 from tests.fakes.fake_model_execution import FakeModelExecution
 from tests.fakes.in_memory_benchmark_repository import InMemoryBenchmarkRepository
+from tests.fakes.in_memory_experiment_repository import InMemoryExperimentRepository
 from tests.fakes.in_memory_run_repository import InMemoryRunRepository
 
 CONFIG = GenerationConfig(max_new_tokens=40)
@@ -25,6 +26,7 @@ def make(fake=None, **settings):
         fake,
         run_repository=runs,
         benchmark_repository=benches,
+        experiment_repository=InMemoryExperimentRepository(),
     )
     container.load_model.execute()
     return container, fake, runs, benches
@@ -109,3 +111,16 @@ def test_lifespan_runs_shutdown_when_the_app_stops():
     with TestClient(create_app(container)) as client:
         assert client.get("/v1/model").json()["state"] == "ready"
     assert not fake.is_loaded()
+
+
+def test_shutdown_cancels_a_running_experiment_and_keeps_its_partial_point():
+    container, fake, runs, benches = make(FakeModelExecution(generate_delay_s=0.03))
+    exp = container.experiment_catalog.create(
+        "sweep-1", "Context cost?", "context_sweep", 0, 60, None, None, [16, 32]
+    )
+    run = container.experiment_runs.start(exp.experiment_id, None)
+    assert wait_until(lambda: fake.calls.count("generate") >= 2)
+    container.shutdown(grace_s=3)
+    assert container.experiment_runs.get(run.run_id).status == "cancelled"
+    (record,) = benches.list_for_run(run.run_id)
+    assert record.status == "cancelled" and len(record.observations) > 0

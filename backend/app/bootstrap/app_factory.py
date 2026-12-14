@@ -10,6 +10,7 @@ from app.adapters.inbound.http.benchmarks import benchmarks_router
 from app.adapters.inbound.http.body_limit import BodyLimitMiddleware
 from app.adapters.inbound.http.dependencies import ApiDependencies
 from app.adapters.inbound.http.errors import register_error_handlers
+from app.adapters.inbound.http.experiments import experiments_router
 from app.adapters.inbound.http.generate import generate_router
 from app.adapters.inbound.http.health import health_router
 from app.adapters.inbound.http.model import model_router
@@ -37,6 +38,12 @@ def create_app(container: Container | None = None) -> FastAPI:
                 upgrade_to_head(container.settings.database_url)
             except PersistenceUnavailableError:
                 logger.error("migration_unavailable")
+        try:
+            interrupted = container.experiment_runs.recover()
+            if interrupted:
+                logger.warning("experiment_runs_interrupted", extra={"count": interrupted})
+        except InferxError as exc:
+            logger.error("experiment_recovery_failed", extra={"error_type": type(exc).__name__})
         if container.settings.autoload_model:
             try:
                 container.load_model.execute()
@@ -69,6 +76,9 @@ def create_app(container: Container | None = None) -> FastAPI:
         export_benchmark=container.export_benchmark,
         benchmark_jobs=container.benchmark_jobs,
         get_resource_snapshot=container.get_resource_snapshot,
+        experiment_catalog=container.experiment_catalog,
+        experiment_runs=container.experiment_runs,
+        get_experiment_results=container.get_experiment_results,
     )
     # Added last = outermost: the request ID is set before anything else runs.
     app.add_middleware(BodyLimitMiddleware, max_bytes=container.settings.max_body_bytes)
@@ -83,5 +93,6 @@ def create_app(container: Container | None = None) -> FastAPI:
     # Declared first so "/benchmarks/jobs" is not read as a benchmark ID.
     app.include_router(benchmark_jobs_router)
     app.include_router(benchmarks_router)
+    app.include_router(experiments_router)
     app.include_router(system_router)
     return app

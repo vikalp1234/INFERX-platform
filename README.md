@@ -58,7 +58,7 @@ curl -N -X POST http://127.0.0.1:8000/v1/generate/stream \
   -d '{"prompt": "The capital of France is", "max_new_tokens": 16}'
 ```
 
-Routes: `GET /health`, `GET /v1/model`, `POST /v1/model/load|unload` (off by default), `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`, `GET|DELETE /v1/runs`, `/v1/benchmarks` (including background `/v1/benchmarks/jobs`) and `GET /v1/system/resources`. See the [API reference](docs/api.md).
+Routes: `GET /health`, `GET /v1/model`, `POST /v1/model/load|unload` (off by default), `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`, `GET|DELETE /v1/runs`, `/v1/benchmarks` (including background `/v1/benchmarks/jobs`), `/v1/experiments` (saved experiments, background runs, results and reports) and `GET /v1/system/resources`. See the [API reference](docs/api.md).
 
 ## Frontend and the full app (v1.0.0 line)
 
