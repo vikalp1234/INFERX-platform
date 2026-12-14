@@ -14,12 +14,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
+from app.domain.benchmarks.resources import ResourceSummary
 from app.domain.benchmarks.statistics import PercentileResult, outlier_count, percentile_results
 from app.domain.exceptions import InvalidBenchmarkConfigError
 
 MAX_WARMUP_RUNS = 5
 MAX_MEASURED_RUNS = 200
-PROTOCOL_VERSION = "inferx-bench-1"
+PROTOCOL_VERSION = "inferx-bench-2"
 
 LIMITATIONS: tuple[str, ...] = (
     "Basic benchmark: not a benchmark protocol.",
@@ -29,13 +30,25 @@ LIMITATIONS: tuple[str, ...] = (
 )
 
 # Limitations of records that follow the protocol (legacy v1.x records keep LIMITATIONS).
-PROTOCOL_LIMITATIONS: tuple[str, ...] = (
-    "Benchmark protocol inferx-bench-1: see docs/benchmark-protocol.md.",
+_PROTOCOL_LIMITATIONS_COMMON: tuple[str, ...] = (
+    "Benchmark protocol inferx-bench-2: see docs/benchmark-protocol.md.",
     "Percentiles are shown only when there are enough samples (p50 >= 5, p95 >= 20, "
     "p99 >= 100) and use linear interpolation (type 7).",
     "Single process, sequential runs on one machine.",
     "Timings are adapter-observed (include tokenization, exclude queue wait), not client-observed.",
     "Comparisons report means and distributions, not statistical significance.",
+)
+
+PROTOCOL_LIMITATIONS: tuple[str, ...] = (
+    *_PROTOCOL_LIMITATIONS_COMMON,
+    "Process CPU and memory are sampled during the measured runs; sampling itself uses "
+    "a little CPU; GPU is not captured.",
+)
+
+PROTOCOL_LIMITATIONS_SAMPLING_OFF: tuple[str, ...] = (
+    *_PROTOCOL_LIMITATIONS_COMMON,
+    "Resource sampling was off for this run (INFERX_RESOURCE_SAMPLE_INTERVAL_MS=0); "
+    "GPU is not captured.",
 )
 
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}")
@@ -101,6 +114,7 @@ class BenchmarkRecord:
     protocol_version: str | None = None  # None = legacy v1.x basic benchmark
     prompt_sha256: str | None = None  # SHA-256 (hex) of the prompt; the text is never stored
     prompt_chars: int | None = None
+    resources: ResourceSummary | None = None  # None = not captured (older protocol or sampling off)
 
     @property
     def summaries(self) -> dict[str, MetricSummary]:

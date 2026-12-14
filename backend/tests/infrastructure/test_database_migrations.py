@@ -101,3 +101,36 @@ def test_0003_adds_protocol_columns_and_keeps_legacy_rows_readable(tmp_path):
     assert "protocol_version" not in {
         c["name"] for c in inspect(engine).get_columns("benchmark_runs")
     }
+
+
+def test_0004_adds_resources_column_and_keeps_existing_rows_null(tmp_path):
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    url = f"sqlite:///{tmp_path / 'm4.db'}"
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).parents[2] / "migrations"))
+    config.attributes["url"] = url
+    command.upgrade(config, "0003")
+    engine = build_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into benchmark_runs (benchmark_id, created_at, status, model_id, revision,"
+                " prompt_tokens, config, warmup_runs, measured_runs, observations, environment,"
+                " limitations, source, protocol_version) values ('p1', :t, 'completed', 'm', 'r',"
+                " 1, '{}', 0, 0, '[]', '{}', '[]', 'live', 'inferx-bench-1')"
+            ),
+            {"t": datetime(2026, 12, 1, tzinfo=UTC)},
+        )
+    command.upgrade(config, "0004")
+    assert "resources" in {c["name"] for c in inspect(engine).get_columns("benchmark_runs")}
+    with engine.connect() as conn:
+        row = conn.execute(text("select resources, protocol_version from benchmark_runs")).one()
+    assert tuple(row) == (None, "inferx-bench-1")
+    command.downgrade(config, "0003")
+    assert "resources" not in {c["name"] for c in inspect(engine).get_columns("benchmark_runs")}

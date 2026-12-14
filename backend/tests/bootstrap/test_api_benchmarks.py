@@ -196,7 +196,7 @@ def test_five_runs_give_p50_and_insufficient_samples_for_p95_and_p99():
         body = post(client, measured_runs=5, prompt=MARKER).json()
     ttft = body["summaries"]["ttft_ms"]
     assert body["percentile_method"] == METHOD
-    assert body["protocol_version"] == "inferx-bench-1" and body["prompt_chars"] == len(MARKER)
+    assert body["protocol_version"] == "inferx-bench-2" and body["prompt_chars"] == len(MARKER)
     assert len(body["prompt_sha256"]) == 64
     p = ttft["percentiles"]
     assert p["p50"] == {"value": 1.0, "n": 5, "required_n": 5, "reason": None}
@@ -262,7 +262,7 @@ def test_json_export_has_the_new_fields_and_csv_is_unchanged():
         bid = post(client, measured_runs=5).json()["benchmark_id"]
         doc = client.get(f"/v1/benchmarks/{bid}/export", params={"format": "json"}).json()
         csv_text = client.get(f"/v1/benchmarks/{bid}/export", params={"format": "csv"}).text
-    assert doc["protocol_version"] == "inferx-bench-1" and doc["percentile_method"] == METHOD
+    assert doc["protocol_version"] == "inferx-bench-2" and doc["percentile_method"] == METHOD
     assert doc["summaries"]["ttft_ms"]["percentiles"]["p50"]["value"] == 1.0
     assert csv_text.splitlines()[0] == (
         "benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms"

@@ -14,6 +14,7 @@ from app.application.ports.outbound.run_repository import RunRepository
 from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
+from app.application.services.resource_sampler import ResourceSampler
 from app.application.services.run_recorder import RunRecorder
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
@@ -31,6 +32,7 @@ from app.application.use_cases.unload_model import UnloadModel
 from app.domain.models.lifecycle import ModelState
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.database.engine import build_engine, build_session_factory
+from app.infrastructure.runtime.psutil_resource_probe import PsutilResourceProbe
 from app.infrastructure.runtime.system_environment_probe import SystemEnvironmentProbe
 
 logger = logging.getLogger(__name__)
@@ -120,6 +122,7 @@ def build_container(
         benchmark_repository,
         probe,
         settings.to_model_spec(),
+        sampler=ResourceSampler(PsutilResourceProbe(), settings.resource_sample_interval_ms),
     )
     return Container(
         settings=settings,

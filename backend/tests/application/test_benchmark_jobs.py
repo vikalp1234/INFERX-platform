@@ -7,6 +7,7 @@ from app.application.dto.limits import InputLimits
 from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import GateConfig, RequestGate
+from app.application.services.resource_sampler import SAMPLER_THREAD_NAME, ResourceSampler
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.domain.exceptions import (
     BenchmarkJobNotFoundError,
@@ -18,13 +19,14 @@ from app.domain.models.lifecycle import ModelState
 from app.domain.models.model_spec import ModelSpec
 from tests.fakes.fake_environment_probe import FakeEnvironmentProbe
 from tests.fakes.fake_model_execution import FakeModelExecution
+from tests.fakes.fake_resource_probe import FakeResourceProbe
 from tests.fakes.in_memory_benchmark_repository import InMemoryBenchmarkRepository
 
 SPEC = ModelSpec("HuggingFaceTB/SmolLM2-360M-Instruct", "a" * 40)
 CONFIG = GenerationConfig(max_new_tokens=3)
 
 
-def make(load=True, max_retained=20, **fake_kwargs):
+def make(load=True, max_retained=20, sampler=None, **fake_kwargs):
     fake = FakeModelExecution(**fake_kwargs)
     lifecycle = ModelLifecycleService(fake, SPEC)
     if load:
@@ -32,7 +34,14 @@ def make(load=True, max_retained=20, **fake_kwargs):
     gate = RequestGate(GateConfig(1, 0, 0.5))
     repo = InMemoryBenchmarkRepository()
     runner = RunBenchmark(
-        fake, InputLimits(1000, 8), gate, lifecycle, repo, FakeEnvironmentProbe(), SPEC
+        fake,
+        InputLimits(1000, 8),
+        gate,
+        lifecycle,
+        repo,
+        FakeEnvironmentProbe(),
+        SPEC,
+        sampler=sampler,
     )
     return BenchmarkJobs(runner, max_retained), fake, lifecycle, gate, repo
 
@@ -131,3 +140,12 @@ def test_cancel_all_and_wait_idle():
     assert jobs.wait_idle(3.0)
     assert jobs.get(view.job_id).status == "cancelled"
     assert jobs.wait_idle(0.1)  # nothing active
+
+
+def test_job_path_records_resources_and_leaves_no_sampler_thread():
+    jobs, _, _, _, repo = make(sampler=ResourceSampler(FakeResourceProbe(), interval_ms=5000))
+    view = jobs.start("hello", CONFIG, 1, 3, None)
+    final = wait_for(jobs, view.job_id, {"completed"})
+    record = repo.get(final.benchmark_id)
+    assert record.resources is not None and record.resources.samples >= 2
+    assert [t for t in threading.enumerate() if t.name == SAMPLER_THREAD_NAME] == []

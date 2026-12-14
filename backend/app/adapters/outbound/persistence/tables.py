@@ -77,3 +77,4 @@ class BenchmarkRunRow(Base):
     protocol_version: Mapped[str | None] = mapped_column(String(32))
     prompt_sha256: Mapped[str | None] = mapped_column(String(64))
     prompt_chars: Mapped[int | None] = mapped_column(Integer)
+    resources: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))

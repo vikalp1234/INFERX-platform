@@ -45,6 +45,10 @@ class ResourceSampler:
         self._probe = probe
         self._interval_ms = interval_ms
 
+    @property
+    def enabled(self) -> bool:
+        return self._interval_ms > 0
+
     @contextmanager
     def measure(self) -> Iterator[SamplingWindow]:
         window = SamplingWindow(self._interval_ms)

@@ -84,11 +84,15 @@ def test_limitations_state_no_percentiles_and_not_protocol():
 
 
 def test_protocol_constants():
-    from app.domain.benchmarks.benchmark import PROTOCOL_LIMITATIONS, PROTOCOL_VERSION
+    from app.domain.benchmarks.benchmark import (
+        PROTOCOL_LIMITATIONS,
+        PROTOCOL_LIMITATIONS_SAMPLING_OFF,
+        PROTOCOL_VERSION,
+    )
 
-    assert PROTOCOL_VERSION == "inferx-bench-1"
-    assert PROTOCOL_LIMITATIONS == (
-        "Benchmark protocol inferx-bench-1: see docs/benchmark-protocol.md.",
+    assert PROTOCOL_VERSION == "inferx-bench-2"
+    common = (
+        "Benchmark protocol inferx-bench-2: see docs/benchmark-protocol.md.",
         "Percentiles are shown only when there are enough samples (p50 >= 5, p95 >= 20, "
         "p99 >= 100) and use linear interpolation (type 7).",
         "Single process, sequential runs on one machine.",
@@ -96,6 +100,22 @@ def test_protocol_constants():
         "client-observed.",
         "Comparisons report means and distributions, not statistical significance.",
     )
+    assert PROTOCOL_LIMITATIONS == (
+        *common,
+        "Process CPU and memory are sampled during the measured runs; sampling itself uses "
+        "a little CPU; GPU is not captured.",
+    )
+    assert PROTOCOL_LIMITATIONS_SAMPLING_OFF == (
+        *common,
+        "Resource sampling was off for this run (INFERX_RESOURCE_SAMPLE_INTERVAL_MS=0); "
+        "GPU is not captured.",
+    )
+
+
+def test_record_resources_default_to_none():
+    from tests.contract.benchmark_repository_contract import make_benchmark
+
+    assert make_benchmark().resources is None
 
 
 def test_record_protocol_fields_default_to_legacy_none():

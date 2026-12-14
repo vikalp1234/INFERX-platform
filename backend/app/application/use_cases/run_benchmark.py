@@ -11,6 +11,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 
 from app.application.dto.limits import InputLimits
@@ -19,9 +20,11 @@ from app.application.ports.outbound.environment_probe import EnvironmentProbePor
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
+from app.application.services.resource_sampler import ResourceSampler, SamplingWindow
 from app.application.use_cases.validation import validate_prompt
 from app.domain.benchmarks.benchmark import (
     PROTOCOL_LIMITATIONS,
+    PROTOCOL_LIMITATIONS_SAMPLING_OFF,
     PROTOCOL_VERSION,
     BenchmarkObservation,
     BenchmarkRecord,
@@ -66,6 +69,7 @@ class RunBenchmark:
         spec: ModelSpec,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         id_factory: Callable[[], str] = lambda: uuid.uuid4().hex,
+        sampler: ResourceSampler | None = None,
     ) -> None:
         self._execution = execution
         self._limits = limits
@@ -76,6 +80,10 @@ class RunBenchmark:
         self._spec = spec
         self._clock = clock
         self._id_factory = id_factory
+        self._sampler = sampler
+
+    def _sampling(self) -> AbstractContextManager[SamplingWindow | None]:
+        return self._sampler.measure() if self._sampler is not None else nullcontext(None)
 
     def validate(
         self,
@@ -111,6 +119,7 @@ class RunBenchmark:
         with self._gate.acquire(cancel), self._lifecycle.inference():
             prompt_tokens = self._execution.tokenize(prompt).count
             observations: list[BenchmarkObservation] = []
+            window: SamplingWindow | None = None
             error_code: str | None = None
             try:
                 for _ in range(warmup_runs):
@@ -118,20 +127,24 @@ class RunBenchmark:
                         cancelled = True
                         break
                     self._execution.generate(prompt, config)
-                for index in range(0 if cancelled else measured_runs):
-                    if cancel is not None and cancel.is_set():
-                        cancelled = True
-                        break
-                    observations.append(
-                        _observation(index, self._execution.generate(prompt, config))
-                    )
-                    if on_progress is not None:
-                        on_progress(index + 1, measured_runs)
+                if not cancelled:
+                    # Resources are sampled over the measured runs only (not warm-ups).
+                    with self._sampling() as window:
+                        for index in range(measured_runs):
+                            if cancel is not None and cancel.is_set():
+                                cancelled = True
+                                break
+                            observations.append(
+                                _observation(index, self._execution.generate(prompt, config))
+                            )
+                            if on_progress is not None:
+                                on_progress(index + 1, measured_runs)
             except ModelNotLoadedError:
                 raise
             except Exception as exc:
                 error_code = getattr(exc, "code", "internal_error")
                 logger.error("benchmark_failed", extra={"error_type": type(exc).__name__})
+            sampling = self._sampler is not None and self._sampler.enabled
             record = BenchmarkRecord(
                 benchmark_id=self._id_factory(),
                 created_at=self._clock(),
@@ -146,10 +159,11 @@ class RunBenchmark:
                 measured_runs=measured_runs,
                 observations=tuple(observations),
                 environment=dict(self._probe.snapshot()),
-                limitations=PROTOCOL_LIMITATIONS,
+                limitations=PROTOCOL_LIMITATIONS if sampling else PROTOCOL_LIMITATIONS_SAMPLING_OFF,
                 protocol_version=PROTOCOL_VERSION,
                 prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
                 prompt_chars=len(prompt),
+                resources=None if window is None else window.summary(),
             )
         self._repository.add(record)
         return record

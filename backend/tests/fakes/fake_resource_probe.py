@@ -32,13 +32,14 @@ class FakeResourceProbe:
         raise_at: int | None = None,
         raise_always: bool = False,
         message: str = "secret-probe-detail",
+        events: list[str] | None = None,
     ) -> None:
         self._readings = readings
         self._raise_at = raise_at
         self._raise_always = raise_always
         self._message = message
         self.calls = 0
-        self.events: list[str] = []
+        self.events: list[str] = events if events is not None else []
         self.overlap_detected = False
         self._inside = threading.Lock()
 
