@@ -288,7 +288,7 @@ describe("statistics and protocol", () => {
   it("5 runs: p50 present, p95 and p99 insufficient with the right required counts; protocol fields set", async () => {
     await waitIdle();
     const r = await bench(5);
-    expect(r.protocolVersion).toBe("inferx-bench-1");
+    expect(r.protocolVersion).toBe("inferx-bench-2");
     expect(r.promptChars).toBe(gen().prompt.length);
     expect(r.promptSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(r.percentileMethod).toBe("linear interpolation between order statistics (type 7)");
@@ -321,5 +321,49 @@ describe("statistics and protocol", () => {
     const page = await api.listBenchmarks({ limit: 1, offset: 0 });
     const csv = await api.exportBenchmark(page.items[0]!.benchmarkId, "csv");
     expect(csv.content.split(/\r?\n/)[0]).toBe("benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms");
+  });
+});
+
+describe("resources (real psutil probe, fake model)", () => {
+  const bench = (measuredRuns: number) => api.runBenchmark({ ...gen(), warmupRuns: 0, measuredRuns, label: null });
+  it("a 5-run benchmark records protocol 2 and a resources summary with real readings", async () => {
+    await waitIdle();
+    const r = await bench(5);
+    expect(r.protocolVersion).toBe("inferx-bench-2");
+    expect(r.resources).not.toBeNull();
+    const res = r.resources!;
+    expect(res.samples).toBeGreaterThanOrEqual(2);
+    expect(res.intervalMs).toBe(50);
+    expect(res.gpu).toBe("not captured");
+    expect(res.processRssMbStart).toBeGreaterThan(0);
+    expect(res.processRssMbMax).toBeGreaterThanOrEqual(res.processRssMbStart);
+    expect(res.systemRamTotalMb).toBeGreaterThan(0);
+    expect(res.cpuCount).toBeGreaterThanOrEqual(1);
+    expect(res.error).toBeNull();
+    expect(r.environment["cpu_count"]).toMatch(/^\d+$/);
+    expect(r.environment["ram_total_mb"]).toMatch(/^\d+$/);
+    expect(JSON.stringify(r)).not.toContain(PROMPT_MARKER);
+  });
+
+  it("GET /v1/system/resources has the documented shape", async () => {
+    const s = await api.getSystemResources();
+    expect(s.source).toBe("live");
+    expect(s.gpu).toBe("not captured");
+    expect(s.processRssMb).toBeGreaterThan(0);
+    expect(s.processThreads).toBeGreaterThanOrEqual(1);
+    expect(s.systemCpuPercent).toBeGreaterThanOrEqual(0);
+    expect(s.ramAvailableMb).toBeGreaterThan(0);
+    expect(s.ramAvailableMb).toBeLessThanOrEqual(s.ramTotalMb);
+    expect(s.note).toMatch(/0\.1 s/);
+    expect(Number.isNaN(s.takenAt.getTime())).toBe(false);
+  });
+
+  it("four concurrent snapshot calls all succeed with valid numbers", async () => {
+    const all = await Promise.all([1, 2, 3, 4].map(() => api.getSystemResources()));
+    for (const s of all) {
+      expect(s.processRssMb).toBeGreaterThan(0);
+      expect(s.systemCpuPercent).toBeGreaterThanOrEqual(0);
+      expect(s.systemCpuPercent).toBeLessThanOrEqual(100);
+    }
   });
 });

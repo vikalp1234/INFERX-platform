@@ -6,7 +6,8 @@ import { BENCHMARK_METRICS } from "../../domain/benchmark";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
-import { DEMO_BENCHMARKS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, demoOffsetsNs } from "./fixtures";
+import type { SystemResources } from "../../domain/resources";
+import { DEMO_BENCHMARKS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, DEMO_SYSTEM_RESOURCES, demoOffsetsNs } from "./fixtures";
 
 const STATUS: ModelStatus = {
   loaded: true,
@@ -173,5 +174,9 @@ export class DemoInferxApi implements InferxApi {
     } catch (e) {
       return Promise.reject(e);
     }
+  }
+
+  getSystemResources(): Promise<SystemResources> {
+    return Promise.resolve({ ...DEMO_SYSTEM_RESOURCES });
   }
 }

@@ -1,7 +1,7 @@
 """Typed request/response schemas (pydantic lives only in the adapter layer)."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -151,6 +151,22 @@ class MetricSummaryResponse(BaseModel):
     outliers: int | None
 
 
+class ResourceSummaryResponse(BaseModel):
+    interval_ms: int
+    samples: int
+    process_cpu_percent_mean: float | None
+    process_cpu_percent_max: float | None
+    process_rss_mb_start: float
+    process_rss_mb_max: float
+    process_rss_mb_end: float
+    system_cpu_percent_mean: float | None
+    system_ram_total_mb: float
+    system_ram_available_mb_min: float
+    cpu_count: int
+    gpu: Literal["not captured"]
+    error: str | None
+
+
 class BenchmarkResponse(BaseModel):
     benchmark_id: str
     created_at: datetime
@@ -171,6 +187,7 @@ class BenchmarkResponse(BaseModel):
     protocol_version: str | None
     prompt_sha256: str | None
     prompt_chars: int | None
+    resources: ResourceSummaryResponse | None
     percentile_method: str
 
 
@@ -196,3 +213,25 @@ class ComparisonResponse(BaseModel):
     b: str
     metrics: list[MetricComparisonResponse]
     warnings: list[str]
+
+
+class SystemProcessResponse(BaseModel):
+    cpu_percent: float
+    rss_mb: float
+    threads: int
+
+
+class SystemResponse(BaseModel):
+    cpu_count: int
+    cpu_percent: float
+    ram_total_mb: float
+    ram_available_mb: float
+
+
+class SystemResourcesResponse(BaseModel):
+    taken_at: str
+    process: SystemProcessResponse
+    system: SystemResponse
+    gpu: Literal["not captured"]
+    provenance: Literal["measured"]
+    note: str

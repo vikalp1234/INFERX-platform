@@ -5,6 +5,7 @@ import { RunMetricsChart } from "../charts/RunMetricsChart";
 import { MetricDefinitions } from "../components/MetricDefinitions";
 import { MetricValue } from "../components/MetricValue";
 import { StateBadge } from "../components/StateBadge";
+import { SystemResourcesCard } from "../components/SystemResourcesCard";
 
 function StatusCard() {
   const status = useModelStatus();
@@ -130,6 +131,7 @@ export function OverviewPage() {
       <h1 className="mb-4 text-2xl font-bold">Overview</h1>
       <div className="grid gap-4 lg:grid-cols-2">
         <StatusCard />
+        <SystemResourcesCard />
       </div>
       <RecentRuns />
       <MetricDefinitions />

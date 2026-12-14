@@ -5,7 +5,24 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.domain.benchmarks.benchmark import LIMITATIONS, BenchmarkObservation, BenchmarkRecord
+from app.domain.benchmarks.resources import ResourceSummary
 from app.domain.exceptions import DuplicateRunError
+
+RESOURCES = ResourceSummary(
+    interval_ms=200,
+    samples=7,
+    process_cpu_percent_mean=105.5,
+    process_cpu_percent_max=190.25,
+    process_rss_mb_start=900.5,
+    process_rss_mb_max=1010.0,
+    process_rss_mb_end=1005.75,
+    system_cpu_percent_mean=None,
+    system_ram_total_mb=16384.0,
+    system_ram_available_mb_min=4096.5,
+    cpu_count=8,
+    gpu="not captured",
+    error="RuntimeError",
+)
 
 T0 = datetime(2026, 11, 29, 12, 0, 0, 123456, tzinfo=UTC)
 
@@ -53,6 +70,14 @@ class BenchmarkRepositoryContract:
         )
         repo.add(record)
         assert repo.get("bf") == record
+
+    def test_roundtrip_resources_full_and_none(self, repo):
+        with_resources = make_benchmark("br", resources=RESOURCES)
+        without = make_benchmark("bn", offset_s=1)
+        repo.add(with_resources)
+        repo.add(without)
+        assert repo.get("br") == with_resources and repo.get("br").resources == RESOURCES
+        assert repo.get("bn").resources is None
 
     def test_roundtrip_protocol_fields_including_none(self, repo):
         full = make_benchmark(

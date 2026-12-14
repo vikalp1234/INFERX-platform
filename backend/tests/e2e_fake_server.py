@@ -1,5 +1,6 @@
 """Real uvicorn process for the frontend end-to-end tests: the actual FastAPI app, the real
-HTTP/SSE stack and SQLite, but the fake model (this file lives under tests/, never in app/).
+HTTP/SSE stack and SQLite, but the fake model and the REAL psutil resource probe (this file
+lives under tests/, never in app/).
 
 Run from backend/:  uv run python -m tests.e2e_fake_server --port 8123 --db /tmp/e2e.db
 Prints READY once the server accepts connections.
@@ -31,6 +32,7 @@ def build_app(
         database_url=f"sqlite:///{db_path}",
         model_control_enabled=True,
         max_waiting_requests=max_waiting,
+        resource_sample_interval_ms=50,  # real psutil probe; short runs still get samples
     )
     fake = FakeModelExecution(delay_s=delay_s, n_pieces=n_pieces, generate_delay_s=generate_delay_s)
     return create_app(build_container(settings, fake))

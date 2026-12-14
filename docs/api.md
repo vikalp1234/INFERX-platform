@@ -23,6 +23,7 @@ The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVIS
 | `GET /v1/benchmarks/{id}` | One record (raw observations, summaries, config, environment, limitations) |
 | `GET /v1/benchmarks/{id}/export?format=csv\|json` | CSV (one row per observation, numbers and the ID only) or the full JSON record |
 | `DELETE /v1/benchmarks/{id}` | 204, or 404 `benchmark_not_found` |
+| `GET /v1/system/resources` | Point-in-time process and machine resources (see below) |
 | `POST /v1/tokenize` | `{"prompt": str}` → `{"request_id", "token_count", "token_ids", "tokens": [{"id", "text"}]}` (`tokens[i].id == token_ids[i]`; the pieces are the decoded text of each token id, returned only to the caller and never logged or stored; a piece may be a partial byte sequence for multi-byte characters) |
 | `POST /v1/generate` | Blocking generation, JSON response |
 | `POST /v1/generate/stream` | Same request, Server-Sent Events response |
@@ -40,6 +41,10 @@ Unknown fields are rejected. Sampling rules are those of `GenerationConfig` ([in
 
 `{"request_id", "text", "finish_reason", "prompt_tokens", "output_tokens", "metrics"}`. `finish_reason` is `stop` (end-of-sequence), `length` (`max_new_tokens` reached) or `cancelled`. `metrics` has a `value` and `provenance` per entry (`measured` or `derived_from_model_config`); TPOT and decode TPS are `null` for one output token.
 
+## System resources (v2.0.0 Plan B)
+
+`GET /v1/system/resources` returns `{"taken_at": "<ISO UTC>", "process": {"cpu_percent": <float>, "rss_mb": <float>, "threads": <int>}, "system": {"cpu_count": <int>, "cpu_percent": <float>, "ram_total_mb": <float>, "ram_available_mb": <float>}, "gpu": "not captured", "provenance": "measured", "note": "Point-in-time snapshot; CPU percentages are averaged over a short 0.1 s window."}`. The server reads twice 0.1 s apart (calls are serialised) so the CPU percentages are real. If the machine cannot be read the response is 503 `resources_unavailable`. No prompt or generated text is involved.
+
 ## Basic benchmarks (v1.0.0 Plan B)
 
 `POST /v1/benchmarks` takes the generate fields (`prompt`, `max_new_tokens`, `temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`) plus `warmup_runs` (0..5, default 1), `measured_runs` (1..200, default 5) and an optional `label` (`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$`).
@@ -52,6 +57,7 @@ Unknown fields are rejected. Sampling rules are those of `GenerationConfig` ([in
 - **Summaries** (`summaries[metric]`, metrics `ttft_ms`, `tpot_ms`, `decode_tps`, `total_ms`) are `n`, `min`, `mean`, `median`, `max` over non-null values, plus (v2.0.0) `percentiles: {p50, p95, p99}` each `{value, n, required_n, reason}` and `outliers` (count outside 1.5×IQR, `null` below 8 samples; never removed). A percentile is `null` with `reason: "insufficient_samples"` until n reaches 5 / 20 / 100 respectively; it is never guessed. The record carries `percentile_method` ("linear interpolation between order statistics (type 7)"). A one-token run has `null` TPOT and decode TPS. See [the benchmark protocol](benchmark-protocol.md).
 - **Protocol fields (v2.0.0):** `protocol_version` (`"inferx-bench-1"`, `null` for legacy v1.x records), `prompt_sha256` and `prompt_chars` (identity of the prompt; the text is never stored or returned). `measured_runs` is 1..200 (was 1..20).
 - **Compare** reports `mean_a`, `mean_b`, `delta` (b − a) and `delta_percent` (`null` when the baseline mean is missing or 0) and never claims significance. `warnings` lists, with fixed texts, any difference in protocol version ("protocol version differs between the two benchmarks"), prompt hash ("prompt differs between the two benchmarks (hash)", only when both hashes exist), model, revision, prompt token count, generation config, environment or requested run count; failed records; and fewer than 3 observations.
+- **Resources** (`inferx-bench-2`): `resources` is an object `{interval_ms, samples, process_cpu_percent_mean, process_cpu_percent_max, process_rss_mb_start, process_rss_mb_max, process_rss_mb_end, system_cpu_percent_mean, system_ram_total_mb, system_ram_available_mb_min, cpu_count, gpu, error}` (MB and percentages rounded to 0.1 in the response) sampled during the measured runs, or `null` (sampling off, or a record from an earlier protocol version). `gpu` is always `"not captured"`. Process CPU is percent of one core and can exceed 100. See [the benchmark protocol](benchmark-protocol.md).
 - **CSV** columns: `benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms` (empty cell for `null`). The label and all other text are JSON-only.
 - This is **not a benchmark protocol**: single process, sequential runs, adapter-observed timings (include tokenization, exclude queue wait).
 
@@ -83,6 +89,7 @@ Always `{"error": {"code", "message", "request_id"}}`; `request_id` equals the `
 | 403 | `control_disabled` | load/unload while model control is disabled (default) |
 | 500 | `model_load_failed` | the model could not be loaded (state becomes `error`; retry is allowed) |
 | 404 | `run_not_found` | unknown run request ID |
+| 503 | `resources_unavailable` | `GET /v1/system/resources` could not read the machine |
 | 404 | `benchmark_not_found` | unknown benchmark ID (also for either ID of a comparison) |
 | 503 | `persistence_unavailable` | the run store failed; inference itself is unaffected |
 | 504 | `model_load_timeout` / `model_unload_timeout` | load or unload exceeded `INFERX_MODEL_LOAD_TIMEOUT_S` (600) / `INFERX_MODEL_UNLOAD_TIMEOUT_S` (60); the state becomes `error`. The abandoned call cannot be killed; a load that finishes late is unloaded again |
@@ -102,6 +109,7 @@ Every response has `X-Request-ID`. A client-supplied value is used only if it ma
 | `INFERX_MAX_PROMPT_CHARS` | 4000 | prompt length |
 | `INFERX_MAX_NEW_TOKENS` | 256 | per-request output cap |
 | `INFERX_MAX_BODY_BYTES` | 65536 | request body size |
+| `INFERX_RESOURCE_SAMPLE_INTERVAL_MS` | 200 | resource sampling interval during benchmark measured runs; `0` = off, otherwise 50-5000 |
 | `INFERX_MAX_CONCURRENT_REQUESTS` | 1 | requests running at once |
 | `INFERX_MAX_WAITING_REQUESTS` | 4 | requests allowed to wait for a slot |
 | `INFERX_QUEUE_WAIT_TIMEOUT_S` | 30 | longest wait for a slot |

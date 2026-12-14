@@ -80,6 +80,7 @@ export const benchmarkBody = {
   limitations: ["Benchmark protocol inferx-bench-1: see docs/benchmark-protocol.md."],
   source: "live",
   protocol_version: "inferx-bench-1",
+  resources: null,
   prompt_sha256: "a".repeat(64),
   prompt_chars: 24,
   percentile_method: "linear interpolation between order statistics (type 7)",
@@ -110,7 +111,17 @@ export const errorBody = (code: string, message: string, requestId = "rid-1") =>
   error: { code, message, request_id: requestId },
 });
 
+export const systemResourcesBody = {
+  taken_at: "2026-12-14T09:30:00.250Z",
+  process: { cpu_percent: 12.3, rss_mb: 300, threads: 4 },
+  system: { cpu_count: 8, cpu_percent: 5, ram_total_mb: 16000, ram_available_mb: 800 },
+  gpu: "not captured",
+  provenance: "measured",
+  note: "Point-in-time snapshot; CPU percentages are averaged over a short 0.1 s window.",
+};
+
 export const okHandlers = [
+  http.get(`${BASE}/v1/system/resources`, () => HttpResponse.json(systemResourcesBody)),
   http.get(`${BASE}/v1/model`, () => HttpResponse.json(modelBody)),
   http.post(`${BASE}/v1/model/load`, () => HttpResponse.json(modelBody)),
   http.post(`${BASE}/v1/model/unload`, () => HttpResponse.json({ ...modelBody, loaded: false, state: "unloaded" })),

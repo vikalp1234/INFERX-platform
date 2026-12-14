@@ -46,13 +46,14 @@ erDiagram
     json environment
     json limitations "fixed list per protocol version"
     string source "live"
-    string protocol_version "inferx-bench-1; null = legacy (0003)"
+    string protocol_version "inferx-bench-2 (0004 era); inferx-bench-1 and null = legacy keep their value"
     string prompt_sha256 "hex SHA-256 of the prompt, null = legacy (0003)"
     int prompt_chars "length in characters, null = legacy (0003)"
+    json resources "resource summary sampled during measured runs; null = not captured (0004)"
   }
 ```
 
-Summaries and percentiles are computed from `observations` on read; they are not stored (migration 0003 adds only the three protocol fields, nullable, so v1.x rows stay valid). Like `inference_runs`, the table holds no prompt text, generated text or token IDs.
+Summaries and percentiles are computed from `observations` on read; they are not stored (migration 0003 added the three protocol fields and migration 0004 the nullable `resources` summary, so older rows stay valid; only the summary is stored, never a resource time series). Like `inference_runs`, the table holds no prompt text, generated text or token IDs.
 
 ## What is not stored
 
@@ -60,7 +61,7 @@ No prompt text, no generated text, no token IDs. Only counts, configuration, tim
 
 ## Environment snapshot
 
-Keys: `inferx_version` (`unknown` when the backend is not installed as a package), `python`, `platform`, `device`, `torch`, `transformers` (`not installed` when absent). Versions come from package metadata; torch and transformers are not imported to read them.
+Keys: `inferx_version` (`unknown` when the backend is not installed as a package), `python`, `platform`, `device`, `torch`, `transformers` (`not installed` when absent), `cpu_count` and `ram_total_mb` (strings; added in v2.0.0). Versions come from package metadata; torch and transformers are not imported to read them.
 
 ## Reproducing a run
 

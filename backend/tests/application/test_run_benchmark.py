@@ -1,8 +1,11 @@
+import threading
+
 import pytest
 
 from app.application.dto.limits import InputLimits
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import GateConfig, RequestGate
+from app.application.services.resource_sampler import SAMPLER_THREAD_NAME, ResourceSampler
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.domain.exceptions import (
     InvalidBenchmarkConfigError,
@@ -15,13 +18,14 @@ from app.domain.models.lifecycle import ModelState
 from app.domain.models.model_spec import ModelSpec
 from tests.fakes.fake_environment_probe import FakeEnvironmentProbe
 from tests.fakes.fake_model_execution import FakeModelExecution
+from tests.fakes.fake_resource_probe import FakeResourceProbe
 from tests.fakes.in_memory_benchmark_repository import InMemoryBenchmarkRepository
 
 SPEC = ModelSpec("HuggingFaceTB/SmolLM2-360M-Instruct", "a" * 40)
 MARKER = "SECRET-PROMPT-MARKER"
 
 
-def make(execution=None, load=True, max_waiting=0):
+def make(execution=None, load=True, max_waiting=0, sampler=None):
     execution = execution or FakeModelExecution()
     lifecycle = ModelLifecycleService(execution, SPEC)
     if load:
@@ -37,6 +41,7 @@ def make(execution=None, load=True, max_waiting=0):
         FakeEnvironmentProbe(),
         SPEC,
         id_factory=iter(f"id{i}" for i in range(100)).__next__,
+        sampler=sampler,
     )
     return uc, execution, lifecycle, gate, repo
 
@@ -193,10 +198,10 @@ def test_new_runs_record_protocol_hash_and_limitations_without_prompt_text():
 
     from app.domain.benchmarks.benchmark import PROTOCOL_LIMITATIONS
 
-    uc, *_ = make()
+    uc, *_ = make(sampler=ResourceSampler(FakeResourceProbe(), interval_ms=5000))
     prompt = f"{MARKER} hello"
     rec = uc.execute(prompt, GenerationConfig(max_new_tokens=3), 1, 3, None)
-    assert rec.protocol_version == "inferx-bench-1"
+    assert rec.protocol_version == "inferx-bench-2"
     assert rec.prompt_sha256 == hashlib.sha256(prompt.encode()).hexdigest()
     assert rec.prompt_chars == len(prompt)
     assert rec.limitations == PROTOCOL_LIMITATIONS
@@ -211,3 +216,110 @@ def test_a_200_run_benchmark_completes_and_201_is_rejected_before_the_model_is_t
     with pytest.raises(InvalidBenchmarkConfigError, match="1..200"):
         uc.execute("hello", GenerationConfig(max_new_tokens=3), 0, 201, None)
     assert "generate" not in ex.calls
+
+
+# --- resource sampling (inferx-bench-2) ---------------------------------------------------
+
+
+class OrderedExecution(FakeModelExecution):
+    """Appends "generate" to a shared event list so tests can see ordering against probe reads."""
+
+    def __init__(self, events, **kwargs):
+        super().__init__(**kwargs)
+        self.events = events
+
+    def generate(self, prompt, config):
+        self.events.append("generate")
+        return super().generate(prompt, config)
+
+
+def sampler_threads():
+    return [t for t in threading.enumerate() if t.name == SAMPLER_THREAD_NAME]
+
+
+def test_sampling_window_covers_only_the_measured_runs():
+    events: list[str] = []
+    probe = FakeResourceProbe(events=events)
+    uc, *_ = make(OrderedExecution(events), sampler=ResourceSampler(probe, interval_ms=5000))
+    rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 2, 3, None)
+    assert events == ["generate"] * 2 + ["read"] + ["generate"] * 3 + ["read"]
+    assert rec.resources is not None and rec.resources.samples == 2
+    assert rec.resources.interval_ms == 5000 and rec.resources.gpu == "not captured"
+    assert sampler_threads() == []
+
+
+def test_no_sampler_or_interval_zero_stores_no_resources_and_says_so():
+    from app.domain.benchmarks.benchmark import (
+        PROTOCOL_LIMITATIONS,
+        PROTOCOL_LIMITATIONS_SAMPLING_OFF,
+    )
+
+    uc, *_ = make()
+    rec = run(uc)
+    assert rec.resources is None and rec.limitations == PROTOCOL_LIMITATIONS_SAMPLING_OFF
+    probe = FakeResourceProbe()
+    uc, *_ = make(sampler=ResourceSampler(probe, interval_ms=0))
+    rec = run(uc)
+    assert rec.resources is None and probe.calls == 0
+    assert rec.limitations == PROTOCOL_LIMITATIONS_SAMPLING_OFF
+    uc, *_ = make(sampler=ResourceSampler(FakeResourceProbe(), interval_ms=5000))
+    assert run(uc).limitations == PROTOCOL_LIMITATIONS
+
+
+def test_cancel_mid_run_keeps_the_partial_resource_summary_and_no_thread():
+    probe = FakeResourceProbe()
+    uc, *_ = make(sampler=ResourceSampler(probe, interval_ms=5000))
+    cancel = threading.Event()
+
+    def on_progress(done, total):
+        if done == 2:
+            cancel.set()
+
+    rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 1, 5, None, cancel, on_progress)
+    assert rec.status == "cancelled" and len(rec.observations) == 2
+    assert rec.resources is not None and rec.resources.samples == 2
+    assert sampler_threads() == []
+
+
+def test_cancel_during_warmup_never_opens_the_sampling_window():
+    probe = FakeResourceProbe()
+    uc, *_ = make(sampler=ResourceSampler(probe, interval_ms=5000))
+    cancel = threading.Event()
+    cancel.set()
+    rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 1, 3, None, cancel)
+    assert rec.status == "cancelled" and rec.resources is None and probe.calls == 0
+
+
+def test_failed_generation_keeps_partial_resources_and_no_thread():
+    probe = FakeResourceProbe()
+    uc, *_ = make(
+        FakeModelExecution(fail_generate_after=2),
+        sampler=ResourceSampler(probe, interval_ms=5000),
+    )
+    rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 0, 5, None)
+    assert rec.status == "failed" and len(rec.observations) == 2
+    assert rec.resources is not None and rec.resources.samples == 2
+    assert sampler_threads() == []
+
+
+def test_a_probe_that_raises_does_not_change_the_benchmark():
+    baseline, *_ = make()
+    expected = run(baseline, measured=4)
+    uc, *_ = make(sampler=ResourceSampler(FakeResourceProbe(raise_always=True), interval_ms=10))
+    rec = run(uc, measured=4)
+    assert rec.status == expected.status == "completed"
+    assert rec.observations == expected.observations
+    assert rec.resources is None
+    uc, *_ = make(sampler=ResourceSampler(FakeResourceProbe(raise_at=2), interval_ms=5000))
+    rec = run(uc, measured=4)
+    assert rec.status == "completed" and len(rec.observations) == 4
+    assert rec.resources is not None and rec.resources.error == "RuntimeError"
+    assert "secret-probe-detail" not in repr(rec)
+    assert sampler_threads() == []
+
+
+def test_a_200_run_benchmark_with_sampling_leaves_no_sampler_thread():
+    uc, *_ = make(sampler=ResourceSampler(FakeResourceProbe(), interval_ms=5))
+    rec = uc.execute("hello", GenerationConfig(max_new_tokens=3), 0, 200, None)
+    assert rec.status == "completed" and rec.resources is not None
+    assert sampler_threads() == []

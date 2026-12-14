@@ -1,6 +1,7 @@
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { ModelStatus } from "../../domain/model";
+import type { SystemResources } from "../../domain/resources";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
 
@@ -29,4 +30,6 @@ export interface InferxApi {
   compareBenchmarks(a: string, b: string): Promise<BenchmarkComparison>;
   deleteBenchmark(id: string): Promise<void>;
   exportBenchmark(id: string, format: "csv" | "json"): Promise<ExportedFile>;
+  /** Point-in-time machine snapshot. Fetched on demand, never polled. */
+  getSystemResources(): Promise<SystemResources>;
 }

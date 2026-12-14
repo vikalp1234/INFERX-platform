@@ -11,7 +11,9 @@ import {
   type BenchmarkRecord,
   type MetricSummary,
   type PercentileResult,
+  type ResourceSummary,
 } from "../../domain/benchmark";
+import type { SystemResources } from "../../domain/resources";
 import type { GenerationMetrics } from "../../domain/generation";
 import type { RunDetail, RunKind, RunPage, RunStatus, RunSummary } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
@@ -158,6 +160,54 @@ function toSummary(v: unknown): MetricSummary {
   };
 }
 
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** Tolerant on purpose: absent, null or malformed resources mean "not captured". */
+function toResources(v: unknown): ResourceSummary | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
+  const d = v as Json;
+  const need = ["interval_ms", "samples", "process_rss_mb_start", "process_rss_mb_max", "process_rss_mb_end", "system_ram_total_mb", "system_ram_available_mb_min", "cpu_count"];
+  if (!need.every((k) => finite(d[k]))) return null;
+  return {
+    intervalMs: d["interval_ms"] as number,
+    samples: d["samples"] as number,
+    processCpuPercentMean: numOrNull(d["process_cpu_percent_mean"]),
+    processCpuPercentMax: numOrNull(d["process_cpu_percent_max"]),
+    processRssMbStart: d["process_rss_mb_start"] as number,
+    processRssMbMax: d["process_rss_mb_max"] as number,
+    processRssMbEnd: d["process_rss_mb_end"] as number,
+    systemCpuPercentMean: numOrNull(d["system_cpu_percent_mean"]),
+    systemRamTotalMb: d["system_ram_total_mb"] as number,
+    systemRamAvailableMbMin: d["system_ram_available_mb_min"] as number,
+    cpuCount: d["cpu_count"] as number,
+    gpu: "not captured",
+    error: strOrNull(d["error"]),
+  };
+}
+
+export function toSystemResources(data: unknown): SystemResources {
+  const d = asRecord(data, "system resources");
+  const process = asRecord(d["process"], "system resources");
+  const system = asRecord(d["system"], "system resources");
+  const num = (v: unknown): number => {
+    if (!finite(v)) throw bad("system resources");
+    return v;
+  };
+  return {
+    takenAt: new Date(str(d["taken_at"], "system resources")),
+    processCpuPercent: num(process["cpu_percent"]),
+    processRssMb: num(process["rss_mb"]),
+    processThreads: num(process["threads"]),
+    cpuCount: num(system["cpu_count"]),
+    systemCpuPercent: num(system["cpu_percent"]),
+    ramTotalMb: num(system["ram_total_mb"]),
+    ramAvailableMb: num(system["ram_available_mb"]),
+    gpu: "not captured",
+    note: typeof d["note"] === "string" ? d["note"] : "",
+    source: "live",
+  };
+}
+
 export function toBenchmark(data: unknown): BenchmarkRecord {
   const d = asRecord(data, "benchmark");
   const summaries = rec(d["summaries"]);
@@ -184,6 +234,7 @@ export function toBenchmark(data: unknown): BenchmarkRecord {
     promptSha256: strOrNull(d["prompt_sha256"]),
     promptChars: typeof d["prompt_chars"] === "number" ? d["prompt_chars"] : null,
     percentileMethod: typeof d["percentile_method"] === "string" ? d["percentile_method"] : "",
+    resources: toResources(d["resources"]),
   };
 }
 

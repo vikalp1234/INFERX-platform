@@ -16,6 +16,7 @@ from app.adapters.inbound.http.model import model_router
 from app.adapters.inbound.http.request_id import RequestIdMiddleware
 from app.adapters.inbound.http.runs import runs_router
 from app.adapters.inbound.http.stream import stream_router
+from app.adapters.inbound.http.system import system_router
 from app.adapters.inbound.http.tokenize import tokenize_router
 from app.bootstrap.container import Container, build_container
 from app.domain.exceptions import InferxError, PersistenceUnavailableError
@@ -67,6 +68,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         compare_benchmarks=container.compare_benchmarks,
         export_benchmark=container.export_benchmark,
         benchmark_jobs=container.benchmark_jobs,
+        get_resource_snapshot=container.get_resource_snapshot,
     )
     # Added last = outermost: the request ID is set before anything else runs.
     app.add_middleware(BodyLimitMiddleware, max_bytes=container.settings.max_body_bytes)
@@ -81,4 +83,5 @@ def create_app(container: Container | None = None) -> FastAPI:
     # Declared first so "/benchmarks/jobs" is not read as a benchmark ID.
     app.include_router(benchmark_jobs_router)
     app.include_router(benchmarks_router)
+    app.include_router(system_router)
     return app

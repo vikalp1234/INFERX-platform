@@ -99,3 +99,9 @@ class BenchmarkNotFoundError(InferxError):
     """No persisted benchmark exists with the given ID."""
 
     code = "benchmark_not_found"
+
+
+class ResourcesUnavailableError(InferxError):
+    """The machine could not be read; details are intentionally not exposed."""
+
+    code = "resources_unavailable"

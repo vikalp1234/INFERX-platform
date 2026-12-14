@@ -4,9 +4,10 @@ import type { ModelStatus } from "../../domain/model";
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
+import type { SystemResources } from "../../domain/resources";
 import type { TokenizeResult } from "../../domain/tokenize";
 import { type SseMessage, parseSse } from "./sse";
-import { toBenchmark, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toTokenizeResult } from "./mappers";
+import { toBenchmark, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult } from "./mappers";
 
 export function generateBody(req: GenerateRequest): Record<string, unknown> {
   return {
@@ -212,5 +213,9 @@ export class HttpInferxApi implements InferxApi {
     const disposition = res.headers.get("Content-Disposition") ?? "";
     const named = /filename="([^"\\/]+)"/.exec(disposition)?.[1];
     return { filename: named ?? `benchmark-${id}.csv`, mime: "text/csv", content: await res.text() };
+  }
+
+  async getSystemResources(): Promise<SystemResources> {
+    return toSystemResources(await this.request("/v1/system/resources"));
   }
 }

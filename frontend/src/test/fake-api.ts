@@ -33,6 +33,21 @@ export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {
     compareBenchmarks: vi.fn(() => Promise.reject(new Error("compareBenchmarks not stubbed"))),
     deleteBenchmark: vi.fn(() => Promise.resolve()),
     exportBenchmark: vi.fn(() => Promise.resolve({ filename: "benchmark-x.json", mime: "application/json", content: "{}" })),
+    getSystemResources: vi.fn(() =>
+      Promise.resolve({
+        takenAt: new Date("2026-12-14T09:30:00Z"),
+        processCpuPercent: 12.3,
+        processRssMb: 300,
+        processThreads: 4,
+        cpuCount: 8,
+        systemCpuPercent: 5,
+        ramTotalMb: 16000,
+        ramAvailableMb: 800,
+        gpu: "not captured" as const,
+        note: "Point-in-time snapshot; CPU percentages are averaged over a short 0.1 s window.",
+        source: "live" as const,
+      }),
+    ),
     ...overrides,
   };
 }

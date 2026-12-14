@@ -196,7 +196,7 @@ def test_five_runs_give_p50_and_insufficient_samples_for_p95_and_p99():
         body = post(client, measured_runs=5, prompt=MARKER).json()
     ttft = body["summaries"]["ttft_ms"]
     assert body["percentile_method"] == METHOD
-    assert body["protocol_version"] == "inferx-bench-1" and body["prompt_chars"] == len(MARKER)
+    assert body["protocol_version"] == "inferx-bench-2" and body["prompt_chars"] == len(MARKER)
     assert len(body["prompt_sha256"]) == 64
     p = ttft["percentiles"]
     assert p["p50"] == {"value": 1.0, "n": 5, "required_n": 5, "reason": None}
@@ -262,7 +262,7 @@ def test_json_export_has_the_new_fields_and_csv_is_unchanged():
         bid = post(client, measured_runs=5).json()["benchmark_id"]
         doc = client.get(f"/v1/benchmarks/{bid}/export", params={"format": "json"}).json()
         csv_text = client.get(f"/v1/benchmarks/{bid}/export", params={"format": "csv"}).text
-    assert doc["protocol_version"] == "inferx-bench-1" and doc["percentile_method"] == METHOD
+    assert doc["protocol_version"] == "inferx-bench-2" and doc["percentile_method"] == METHOD
     assert doc["summaries"]["ttft_ms"]["percentiles"]["p50"]["value"] == 1.0
     assert csv_text.splitlines()[0] == (
         "benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms"
@@ -281,3 +281,53 @@ def test_prompt_marker_never_appears_in_logs(caplog):
     with caplog.at_level("DEBUG"), client:
         post(client, prompt=MARKER)
     assert MARKER not in caplog.text
+
+
+def test_new_run_returns_resources_and_old_records_return_null():
+    from dataclasses import replace
+
+    from tests.contract.benchmark_repository_contract import make_benchmark
+    from tests.fakes.in_memory_benchmark_repository import InMemoryBenchmarkRepository
+
+    repo = InMemoryBenchmarkRepository()
+    repo.add(replace(make_benchmark("old1"), protocol_version="inferx-bench-1"))
+    repo.add(replace(make_benchmark("legacy", offset_s=1), protocol_version=None))
+    client, _, _ = make_client(repo=repo, resource_sample_interval_ms=50)
+    with client:
+        fresh = post(client).json()
+        old = client.get("/v1/benchmarks/old1").json()
+        legacy = client.get("/v1/benchmarks/legacy").json()
+        listed = client.get("/v1/benchmarks").json()["items"]
+    res = fresh["resources"]
+    assert set(res) == {
+        "interval_ms", "samples", "process_cpu_percent_mean", "process_cpu_percent_max",
+        "process_rss_mb_start", "process_rss_mb_max", "process_rss_mb_end",
+        "system_cpu_percent_mean", "system_ram_total_mb", "system_ram_available_mb_min",
+        "cpu_count", "gpu", "error",
+    }  # fmt: skip
+    assert res["interval_ms"] == 50 and res["samples"] >= 2 and res["gpu"] == "not captured"
+    assert res["process_rss_mb_start"] > 0 and res["error"] is None
+    assert round(res["process_rss_mb_max"], 1) == res["process_rss_mb_max"]
+    assert old["resources"] is None and legacy["resources"] is None
+    assert {i["benchmark_id"] for i in listed} >= {"old1", "legacy", fresh["benchmark_id"]}
+
+
+def test_sampling_off_returns_null_resources_and_says_so():
+    client, _, _ = make_client(resource_sample_interval_ms=0)
+    with client:
+        body = post(client).json()
+    assert body["resources"] is None
+    assert any("sampling was off" in line.lower() for line in body["limitations"])
+
+
+def test_json_export_carries_resources_and_csv_header_is_unchanged():
+    client, _, _ = make_client(resource_sample_interval_ms=50)
+    with client:
+        bid = post(client).json()["benchmark_id"]
+        doc = client.get(f"/v1/benchmarks/{bid}/export", params={"format": "json"}).json()
+        csv_text = client.get(f"/v1/benchmarks/{bid}/export", params={"format": "csv"}).text
+    assert doc["resources"]["samples"] >= 2 and doc["resources"]["gpu"] == "not captured"
+    assert (
+        csv_text.splitlines()[0]
+        == "benchmark_id,index,output_tokens,ttft_ms,tpot_ms,decode_tps,total_ms"
+    )

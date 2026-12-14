@@ -16,6 +16,7 @@ def clean_env(monkeypatch):
         "INFERX_MODEL_REVISION",
         "INFERX_MAX_PROMPT_CHARS",
         "INFERX_MAX_NEW_TOKENS",
+        "INFERX_RESOURCE_SAMPLE_INTERVAL_MS",
     ):
         monkeypatch.delenv(key, raising=False)
 
@@ -88,3 +89,18 @@ def test_valid_devices(device):
 def test_invalid_devices_rejected(device):
     with pytest.raises(ValueError):
         Settings(_env_file=None, device=device)
+
+
+def test_resource_sample_interval_default_and_override(monkeypatch):
+    assert Settings(_env_file=None).resource_sample_interval_ms == 200
+    monkeypatch.setenv("INFERX_RESOURCE_SAMPLE_INTERVAL_MS", "0")
+    assert Settings(_env_file=None).resource_sample_interval_ms == 0
+    monkeypatch.setenv("INFERX_RESOURCE_SAMPLE_INTERVAL_MS", "50")
+    assert Settings(_env_file=None).resource_sample_interval_ms == 50
+
+
+@pytest.mark.parametrize("value", ["10", "49", "5001", "-1"])
+def test_resource_sample_interval_out_of_range_rejected(monkeypatch, value):
+    monkeypatch.setenv("INFERX_RESOURCE_SAMPLE_INTERVAL_MS", value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)

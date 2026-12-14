@@ -10,10 +10,12 @@ from app.adapters.outbound.persistence.sqlalchemy_benchmark_repository import (
 from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.model_execution import ModelExecutionPort
+from app.application.ports.outbound.resource_probe import ResourceProbePort
 from app.application.ports.outbound.run_repository import RunRepository
 from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
+from app.application.services.resource_sampler import ResourceSampler
 from app.application.services.run_recorder import RunRecorder
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
@@ -21,6 +23,7 @@ from app.application.use_cases.estimate_kv_cache import EstimateKvCache
 from app.application.use_cases.export_benchmark import ExportBenchmark
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_model_status import GetModelStatus
+from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.load_model import LoadModel
 from app.application.use_cases.model_control import ModelControl
 from app.application.use_cases.run_benchmark import RunBenchmark
@@ -31,6 +34,7 @@ from app.application.use_cases.unload_model import UnloadModel
 from app.domain.models.lifecycle import ModelState
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.database.engine import build_engine, build_session_factory
+from app.infrastructure.runtime.psutil_resource_probe import PsutilResourceProbe
 from app.infrastructure.runtime.system_environment_probe import SystemEnvironmentProbe
 
 logger = logging.getLogger(__name__)
@@ -60,6 +64,7 @@ class Container:
     compare_benchmarks: CompareBenchmarks
     export_benchmark: ExportBenchmark
     benchmark_jobs: BenchmarkJobs
+    get_resource_snapshot: GetResourceSnapshot
     dispose: Callable[[], None] = _noop
 
     def shutdown(self, grace_s: float) -> None:
@@ -90,6 +95,7 @@ def build_container(
     execution: ModelExecutionPort | None = None,
     run_repository: RunRepository | None = None,
     benchmark_repository: BenchmarkRepository | None = None,
+    resource_probe: ResourceProbePort | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
     execution = execution or TransformersInferenceAdapter(device=settings.device)
@@ -112,6 +118,7 @@ def build_container(
         unload_timeout_s=settings.model_unload_timeout_s,
     )
     probe = SystemEnvironmentProbe(settings.device)
+    resource_probe = resource_probe or PsutilResourceProbe()
     run_benchmark = RunBenchmark(
         execution,
         limits,
@@ -120,6 +127,7 @@ def build_container(
         benchmark_repository,
         probe,
         settings.to_model_spec(),
+        sampler=ResourceSampler(resource_probe, settings.resource_sample_interval_ms),
     )
     return Container(
         settings=settings,
@@ -142,5 +150,6 @@ def build_container(
         compare_benchmarks=CompareBenchmarks(benchmark_repository),
         export_benchmark=ExportBenchmark(benchmark_repository),
         benchmark_jobs=BenchmarkJobs(run_benchmark),
+        get_resource_snapshot=GetResourceSnapshot(resource_probe),
         dispose=dispose,
     )

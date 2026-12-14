@@ -12,9 +12,11 @@ from app.adapters.inbound.http.schemas import (
     ComparisonResponse,
     MetricComparisonResponse,
     MetricSummaryResponse,
+    ResourceSummaryResponse,
 )
 from app.application.use_cases.compare_benchmarks import BenchmarkComparison
 from app.domain.benchmarks.benchmark import BenchmarkRecord
+from app.domain.benchmarks.resources import ResourceSummary
 from app.domain.benchmarks.statistics import PERCENTILE_METHOD
 
 benchmarks_router = APIRouter(prefix="/v1")
@@ -49,7 +51,33 @@ def _benchmark(record: BenchmarkRecord) -> BenchmarkResponse:
         protocol_version=record.protocol_version,
         prompt_sha256=record.prompt_sha256,
         prompt_chars=record.prompt_chars,
+        resources=_resources(record.resources),
         percentile_method=PERCENTILE_METHOD,
+    )
+
+
+def _resources(r: ResourceSummary | None) -> ResourceSummaryResponse | None:
+    """MB and CPU values are rounded to 0.1 here, in the response mapper only."""
+    if r is None:
+        return None
+
+    def one(v: float | None) -> float | None:
+        return None if v is None else round(v, 1)
+
+    return ResourceSummaryResponse(
+        interval_ms=r.interval_ms,
+        samples=r.samples,
+        process_cpu_percent_mean=one(r.process_cpu_percent_mean),
+        process_cpu_percent_max=one(r.process_cpu_percent_max),
+        process_rss_mb_start=round(r.process_rss_mb_start, 1),
+        process_rss_mb_max=round(r.process_rss_mb_max, 1),
+        process_rss_mb_end=round(r.process_rss_mb_end, 1),
+        system_cpu_percent_mean=one(r.system_cpu_percent_mean),
+        system_ram_total_mb=round(r.system_ram_total_mb, 1),
+        system_ram_available_mb_min=round(r.system_ram_available_mb_min, 1),
+        cpu_count=r.cpu_count,
+        gpu=r.gpu,
+        error=r.error,
     )
 
 

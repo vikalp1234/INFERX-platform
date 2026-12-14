@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { axe } from "vitest-axe";
 import { describe, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import { DemoInferxApi } from "../../adapters/demo/demo-inferx-api";
 import { DEMO_RUNS } from "../../adapters/demo/fixtures";
 import { HttpInferxApi } from "../../adapters/http/http-inferx-api";
 import { ApiError } from "../../domain/api-error";
+import type { SystemResources } from "../../domain/resources";
 import { BASE, modelBody, okHandlers, runBody } from "../../test/msw-handlers";
 import { READY, makeApi } from "../../test/fake-api";
 import { renderApp } from "../../test/render-app";
@@ -100,5 +102,79 @@ describe("Overview states", () => {
     renderApp(new DemoInferxApi());
     await screen.findByRole("table", { name: /recent runs/i });
     expect(screen.getByText(/10 runs/)).toBeInTheDocument();
+  });
+});
+
+const snapshot = (over: Partial<SystemResources> = {}): SystemResources => ({
+  takenAt: new Date("2026-12-14T09:30:00Z"),
+  processCpuPercent: 12.3,
+  processRssMb: 300,
+  processThreads: 4,
+  cpuCount: 8,
+  systemCpuPercent: 5,
+  ramTotalMb: 16000,
+  ramAvailableMb: 800,
+  gpu: "not captured",
+  note: "Point-in-time snapshot; CPU percentages are averaged over a short 0.1 s window.",
+  source: "live",
+  ...over,
+});
+
+describe("System resources card", () => {
+  const card = () => screen.findByRole("region", { name: "System resources" });
+
+  it("shows measured values, the note and GPU not captured, and never polls", async () => {
+    const getSystemResources = vi.fn(() => Promise.resolve(snapshot()));
+    renderApp(makeApi({ getSystemResources }), "/");
+    const c = await card();
+    await within(c).findByText(/12\.3 % of one core/);
+    expect(c).toHaveTextContent("300.0 MB");
+    expect(c).toHaveTextContent("800.0 MB");
+    expect(c).toHaveTextContent("16,000.0 MB");
+    expect(c).toHaveTextContent("4 threads");
+    expect(c).toHaveTextContent("GPU: not captured");
+    expect(c).toHaveTextContent("Point-in-time snapshot");
+    expect(within(c).getAllByText("measured").length).toBeGreaterThanOrEqual(3);
+    expect(c.textContent).not.toMatch(/faster|slower|significant/i);
+    await new Promise((r) => setTimeout(r, 2300)); // longer than the model-status poll interval
+    expect(getSystemResources).toHaveBeenCalledTimes(1);
+  });
+  it("refreshes on click and is keyboard operable", async () => {
+    const user = userEvent.setup();
+    const getSystemResources = vi.fn().mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(snapshot({ processCpuPercent: 77.7 }));
+    renderApp(makeApi({ getSystemResources }), "/");
+    const c = await card();
+    await within(c).findByText(/12\.3 % of one core/);
+    await user.tab();
+    const refresh = within(c).getByRole("button", { name: "Refresh" });
+    refresh.focus();
+    expect(refresh).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await within(c).findByText(/77\.7 % of one core/);
+    expect(getSystemResources).toHaveBeenCalledTimes(2);
+  });
+  it("shows an alert with the request id on failure and recovers on Refresh", async () => {
+    const user = userEvent.setup();
+    const getSystemResources = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError("resources_unavailable", "resource readings unavailable", 503, "rid-77"))
+      .mockResolvedValueOnce(snapshot());
+    const { container } = renderApp(makeApi({ getSystemResources }), "/");
+    const c = await card();
+    const alert = await within(c).findByRole("alert");
+    expect(alert).toHaveTextContent("resource readings unavailable");
+    expect(alert).toHaveTextContent("Request ID: rid-77");
+    expect(await axe(container)).toHaveNoViolations();
+    await user.click(within(c).getByRole("button", { name: "Refresh" }));
+    await within(c).findByText(/12\.3 % of one core/);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+  it("shows demo badges and the demo banner in demo mode", async () => {
+    renderApp(new DemoInferxApi(), "/");
+    const c = await card();
+    await within(c).findByText(/% of one core/);
+    expect(within(c).getAllByText("demo").length).toBeGreaterThanOrEqual(3);
+    expect(within(c).queryByText("measured")).not.toBeInTheDocument();
+    expect(screen.getByText(/Demo mode — sample data, not measurements/)).toBeInTheDocument();
   });
 });

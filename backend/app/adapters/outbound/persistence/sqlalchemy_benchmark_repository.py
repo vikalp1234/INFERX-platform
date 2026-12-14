@@ -1,3 +1,4 @@
+import dataclasses
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -8,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.adapters.outbound.persistence.tables import BenchmarkRunRow
 from app.domain.benchmarks.benchmark import BenchmarkObservation, BenchmarkRecord
+from app.domain.benchmarks.resources import ResourceSummary
 from app.domain.exceptions import DuplicateRunError, PersistenceUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,7 @@ def _to_row(record: BenchmarkRecord) -> BenchmarkRunRow:
         observations=[_observation_to_json(o) for o in record.observations],
         environment=dict(record.environment),
         limitations=list(record.limitations),
+        resources=None if record.resources is None else dataclasses.asdict(record.resources),
     )
 
 
@@ -53,6 +56,7 @@ def _to_record(row: BenchmarkRunRow) -> BenchmarkRecord:
         observations=tuple(_observation_from_json(o) for o in row.observations),
         environment=dict(row.environment),
         limitations=tuple(row.limitations),
+        resources=None if row.resources is None else ResourceSummary(**row.resources),
     )
 
 
