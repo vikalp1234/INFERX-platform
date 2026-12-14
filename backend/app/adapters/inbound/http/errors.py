@@ -27,6 +27,7 @@ from app.domain.exceptions import (
     OverloadedError,
     PersistenceUnavailableError,
     RequestCancelledError,
+    ResourcesUnavailableError,
     RunNotFoundError,
 )
 
@@ -74,6 +75,8 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 404, "benchmark_job_not_found", "benchmark job not found"
     if isinstance(exc, PersistenceUnavailableError):
         return 503, "persistence_unavailable", "run store unavailable"
+    if isinstance(exc, ResourcesUnavailableError):
+        return 503, "resources_unavailable", "resource readings unavailable"
     if isinstance(exc, ModelLoadTimeoutError):
         return 504, "model_load_timeout", "model load timed out"
     if isinstance(exc, ModelUnloadTimeoutError):

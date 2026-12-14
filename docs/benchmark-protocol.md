@@ -1,6 +1,6 @@
-# INFERX benchmark protocol `inferx-bench-1`
+# INFERX benchmark protocol `inferx-bench-2`
 
-Applies to every benchmark started on v2.0.0-line builds (`protocol_version: "inferx-bench-1"` on the record). Records created by v1.x have no protocol version and are shown as "legacy basic benchmark". A change to any rule below creates a new protocol version.
+Applies to every benchmark started on v2.0.0-line builds after resource capture (`protocol_version: "inferx-bench-2"` on the record). Records created by v1.x have no protocol version and are shown as "legacy basic benchmark"; records created by the earlier v2.0.0-line protocol `inferx-bench-1` stay readable and have no resource data. A change to any rule below creates a new protocol version.
 
 A benchmark is **a controlled repetition of one prompt under one configuration on one machine**. It is a measurement tool for learning and comparison, not a certification.
 
@@ -11,7 +11,8 @@ A benchmark is **a controlled repetition of one prompt under one configuration o
 3. **Tokenize once** to record `prompt_tokens`.
 4. **Warm-up runs** (`warmup_runs`): executed and **discarded**; they are not in the observations.
 5. **Measured runs** (`measured_runs`), strictly sequential, same prompt, same generation config and seed handling every time.
-6. **Store** the record with every raw observation (including per-token offsets); percentiles are derived from these on read.
+6. **Sample resources** (new in `inferx-bench-2`): while the measured runs execute (warm-ups excluded), a background thread reads process and machine resources every `INFERX_RESOURCE_SAMPLE_INTERVAL_MS` (default 200; `0` turns sampling off; otherwise 50-5000). One sample is taken when the window opens and one when it closes, so even a run shorter than the interval has at least two. Only a reduced summary is stored, never a time series.
+7. **Store** the record with every raw observation (including per-token offsets); percentiles are derived from these on read.
 
 ## What is timed
 
@@ -24,7 +25,26 @@ Timings are adapter-observed with a monotonic clock (`perf_counter_ns`).
 
 ## What is recorded
 
-Model ID and pinned revision, prompt token count, **prompt identity as SHA-256 and character count (never the text)**, full generation config, warm-up and requested measured counts, every observation, an environment snapshot (versions, device), the protocol version and the limitations list.
+Model ID and pinned revision, prompt token count, **prompt identity as SHA-256 and character count (never the text)**, full generation config, warm-up and requested measured counts, every observation, an environment snapshot (versions, device, CPU count, total RAM), the resource summary, the protocol version and the limitations list.
+
+## Resources during the measured runs
+
+`resources` on the record (or `null` when sampling was off, when sampling failed before the first sample, or for records of earlier protocol versions, shown as "not captured by this protocol version"):
+
+| Field | Meaning |
+|---|---|
+| `interval_ms`, `samples` | sampling interval and number of samples taken |
+| `process_cpu_percent_mean` / `_max` | CPU of the **server process** as **percent of one core**: 100 = one core fully busy, and it can exceed 100 when several threads are busy. `null` when there was no usable CPU sample |
+| `process_rss_mb_start` / `_max` / `_end` | resident memory of the server process in MB (1 MB = 1024² bytes); includes the loaded model weights |
+| `system_cpu_percent_mean` | machine-wide CPU use |
+| `system_ram_total_mb`, `system_ram_available_mb_min` | machine RAM and its lowest available value during the window |
+| `cpu_count` | logical CPUs |
+| `gpu` | always `"not captured"`: GPU metrics are not measured |
+| `error` | exception type name only, if sampling failed part-way; values from the samples gathered so far are kept |
+
+Interpretation rules: CPU is averaged over each interval, so very short bursts between samples are not seen; the first CPU reading of a window covers whatever happened before it and is discarded. Sampling is itself a small amount of work on another thread; its effect on timings is measured, not assumed zero (see the verification record). A probe failure never fails or alters the benchmark; sampler threads are daemon threads and always stopped on completion, failure or cancel.
+
+`GET /v1/system/resources` serves a point-in-time snapshot with the same units (two reads 0.1 s apart so the CPU percentages are real).
 
 ## Failures and cancellation
 
@@ -51,4 +71,15 @@ Two benchmarks are like-for-like only if the protocol version, model revision, g
 
 ## Limitations
 
-Single process, sequential runs on one machine; no resource capture yet; timings are adapter-observed and exclude queue wait; the environment can change between runs (thermal state, other processes) and is only partly captured; percentiles of small samples are not shown by design; a CPU result says nothing about GPU behaviour.
+Single process, sequential runs on one machine; resource capture is process and machine CPU and memory only (no GPU, disk or network, no time series); timings are adapter-observed and exclude queue wait; the environment can change between runs (thermal state, other processes) and is only partly captured; percentiles of small samples are not shown by design; a CPU result says nothing about GPU behaviour.
+
+## Changes from `inferx-bench-1`
+
+- Adds resource sampling during the measured runs (a background thread; summary stored as `resources`).
+- The limitations list gains the sampling line (or says sampling was off).
+- The environment snapshot gains `cpu_count` and `ram_total_mb`.
+- Statistics, percentile rules, outlier rules, procedure steps 1-5 and failure handling are unchanged. Comparing an `inferx-bench-1` record with an `inferx-bench-2` record shows the existing "protocol version differs" warning.
+
+## Dependencies
+
+Resource reads use [psutil](https://github.com/giampaolo/psutil) (BSD-3-Clause), imported only by `backend/app/infrastructure/runtime/psutil_resource_probe.py` and `system_environment_probe.py`.

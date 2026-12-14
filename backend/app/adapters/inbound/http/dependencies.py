@@ -12,6 +12,7 @@ from app.application.use_cases.estimate_kv_cache import EstimateKvCache
 from app.application.use_cases.export_benchmark import ExportBenchmark
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_model_status import GetModelStatus
+from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.model_control import ModelControl
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.application.use_cases.run_history import RunHistory
@@ -33,6 +34,7 @@ class ApiDependencies:
     compare_benchmarks: CompareBenchmarks
     export_benchmark: ExportBenchmark
     benchmark_jobs: BenchmarkJobs
+    get_resource_snapshot: GetResourceSnapshot
 
 
 def get_api_dependencies(request: Request) -> ApiDependencies:
