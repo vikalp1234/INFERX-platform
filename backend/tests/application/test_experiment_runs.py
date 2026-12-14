@@ -352,3 +352,35 @@ def test_no_run_thread_remains_and_prompt_text_never_leaks(env, caplog):
         env.runs.get(run.run_id)
     )
     assert MARKER not in repr(env.experiments.list(10, 0))
+
+
+def test_the_run_is_active_before_its_row_exists_so_a_delete_cannot_slip_in(env):
+    e = env.repeat()
+    seen = {}
+
+    class Spying(InMemoryExperimentRepository):
+        def add_run(self, run):
+            seen["active_when_row_written"] = env.runs.is_active(e.experiment_id)
+            super().add_run(run)
+
+    spying = Spying()
+    spying._experiments = env.experiments._experiments
+    env.runs._experiments = spying
+    run = env.runs.start(e.experiment_id, f"{MARKER} hello world")
+    env.wait(run.run_id)
+    assert seen["active_when_row_written"] is True
+
+
+def test_a_failing_run_row_write_releases_the_slot_and_leaves_nothing_active(env):
+    e = env.repeat()
+
+    class Broken(InMemoryExperimentRepository):
+        def add_run(self, run):
+            raise RuntimeError("store down")
+
+    broken = Broken()
+    broken._experiments = env.experiments._experiments
+    env.runs._experiments = broken
+    with pytest.raises(RuntimeError):
+        env.runs.start(e.experiment_id, f"{MARKER} hello world")
+    assert env.slot.held is False and env.runs.is_active(e.experiment_id) is False

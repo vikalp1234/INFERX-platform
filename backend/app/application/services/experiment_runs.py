@@ -91,35 +91,34 @@ class ExperimentRuns:
         experiment = self._catalog.get(experiment_id)
         config = GenerationConfig(**experiment.config)  # type: ignore[arg-type]
         points = self._plan(experiment, config, prompt)
+        run = ExperimentRun(
+            run_id=self._id_factory(),
+            experiment_id=experiment.experiment_id,
+            created_at=self._clock(),
+            finished_at=None,
+            status="running",
+            error_code=None,
+            points_planned=len(points),
+            points_done=0,
+        )
         if not self._slot.try_acquire():
             raise OverloadedError("a benchmark or experiment is already running")
+        active = _Active()
+        # Active before the row exists, so a concurrent delete can never see a stored run
+        # that is not marked active.
+        with self._lock:
+            self._active[run.run_id] = (experiment.experiment_id, active)
         try:
-            run = ExperimentRun(
-                run_id=self._id_factory(),
-                experiment_id=experiment.experiment_id,
-                created_at=self._clock(),
-                finished_at=None,
-                status="running",
-                error_code=None,
-                points_planned=len(points),
-                points_done=0,
-            )
             self._experiments.add_run(run)
-            active = _Active()
-            with self._lock:
-                self._active[run.run_id] = (experiment.experiment_id, active)
-            try:
-                threading.Thread(
-                    target=self._work,
-                    args=(experiment, config, run, points, active),
-                    name=RUN_THREAD_NAME,
-                    daemon=True,
-                ).start()
-            except BaseException:
-                with self._lock:
-                    self._active.pop(run.run_id, None)
-                raise
+            threading.Thread(
+                target=self._work,
+                args=(experiment, config, run, points, active),
+                name=RUN_THREAD_NAME,
+                daemon=True,
+            ).start()
         except BaseException:
+            with self._lock:
+                self._active.pop(run.run_id, None)
             self._slot.release()
             raise
         return run
