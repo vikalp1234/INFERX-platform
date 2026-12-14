@@ -10,7 +10,16 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Compare warns when protocol versions or prompt hashes differ. Benchmark Lab shows the protocol, prompt identity, percentiles or "insufficient samples" and outliers; demo data includes a 120-run record.
 - Migration 0003 (three nullable columns).
 
+### Added (v2.0.0 line, Plan B: resource capture)
+- Benchmark protocol `inferx-bench-2`: while the measured runs execute (warm-ups excluded), a background thread samples server-process CPU and memory and machine CPU and RAM (`INFERX_RESOURCE_SAMPLE_INTERVAL_MS`, default 200, `0` = off, otherwise 50-5000). Only a summary is stored as `resources` on the benchmark record (also in the JSON export); GPU is always "not captured". Process CPU is percent of one core and can exceed 100.
+- `GET /v1/system/resources`: a point-in-time snapshot (two reads 0.1 s apart); 503 `resources_unavailable` if the machine cannot be read.
+- Environment snapshots gain `cpu_count` and `ram_total_mb`.
+- Benchmark Lab shows "Resources during the measured runs" (records from earlier protocol versions say "Not captured by this protocol version"); the Overview page has a System resources card with a Refresh button (no polling).
+- Migration 0004 (nullable `resources` JSON column; older rows stay valid).
+- New dependency: `psutil` (BSD-3-Clause). Evidence: [docs/v2.0.0-b-verification.md](docs/v2.0.0-b-verification.md).
+
 ### Changed
+- New benchmarks record `protocol_version` `inferx-bench-2` (was `inferx-bench-1`); the limitations list gains a sampling line. Comparing across versions shows the existing "protocol version differs" warning.
 - `measured_runs` may be up to 200 (was 20).
 
 ## [1.1.0] - 2026-12-02

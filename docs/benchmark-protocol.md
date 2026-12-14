@@ -42,6 +42,15 @@ Model ID and pinned revision, prompt token count, **prompt identity as SHA-256 a
 | `gpu` | always `"not captured"`: GPU metrics are not measured |
 | `error` | exception type name only, if sampling failed part-way; values from the samples gathered so far are kept |
 
+Example `resources` from one ad hoc 120-run benchmark on the development machine (MacBook-class Apple silicon, 8 CPUs, 8 GB RAM, CPU inference, SmolLM2-360M-Instruct; a single measurement, not a benchmark result):
+
+```json
+{"interval_ms": 200, "samples": 248, "process_cpu_percent_mean": 197.5, "process_cpu_percent_max": 220.2,
+ "process_rss_mb_start": 1128.8, "process_rss_mb_max": 1129.0, "process_rss_mb_end": 1120.9,
+ "system_cpu_percent_mean": 23.7, "system_ram_total_mb": 8192.0, "system_ram_available_mb_min": 2107.5,
+ "cpu_count": 8, "gpu": "not captured", "error": null}
+```
+
 Interpretation rules: CPU is averaged over each interval, so very short bursts between samples are not seen; the first CPU reading of a window covers whatever happened before it and is discarded. Sampling is itself a small amount of work on another thread; its effect on timings is measured, not assumed zero (see the verification record). A probe failure never fails or alters the benchmark; sampler threads are daemon threads and always stopped on completion, failure or cancel.
 
 `GET /v1/system/resources` serves a point-in-time snapshot with the same units (two reads 0.1 s apart so the CPU percentages are real).
