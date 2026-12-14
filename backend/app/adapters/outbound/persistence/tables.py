@@ -78,3 +78,41 @@ class BenchmarkRunRow(Base):
     prompt_sha256: Mapped[str | None] = mapped_column(String(64))
     prompt_chars: Mapped[int | None] = mapped_column(Integer)
     resources: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
+    experiment_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    experiment_run_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    point_index: Mapped[int | None] = mapped_column(Integer)
+    point_label: Mapped[str | None] = mapped_column(String(64))
+    kv_cache_estimate_bytes: Mapped[int | None] = mapped_column(Integer)
+
+
+class ExperimentRow(Base):
+    __tablename__ = "experiments"
+    __table_args__ = (Index("ix_experiments_created_at", "created_at"),)
+
+    experiment_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    question: Mapped[str] = mapped_column(String(500), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    warmup_runs: Mapped[int] = mapped_column(Integer, nullable=False)
+    measured_runs: Mapped[int] = mapped_column(Integer, nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    prompt_sha256: Mapped[str | None] = mapped_column(String(64))
+    prompt_chars: Mapped[int | None] = mapped_column(Integer)
+    sweep_targets: Mapped[list[int] | None] = mapped_column(JSON(none_as_null=True))
+    sweep_filler: Mapped[str | None] = mapped_column(String(500))
+    sweep_filler_version: Mapped[str | None] = mapped_column(String(32))
+
+
+class ExperimentRunRow(Base):
+    __tablename__ = "experiment_runs"
+    __table_args__ = (Index("ix_experiment_runs_experiment_id", "experiment_id"),)
+
+    run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    experiment_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    points_planned: Mapped[int] = mapped_column(Integer, nullable=False)
+    points_done: Mapped[int] = mapped_column(Integer, nullable=False)

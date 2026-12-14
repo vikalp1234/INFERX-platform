@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Protocol
 
 from app.domain.benchmarks.benchmark import BenchmarkRecord
@@ -20,3 +22,11 @@ class BenchmarkRepository(Protocol):
     def count(self) -> int: ...
 
     def delete(self, benchmark_id: str) -> bool: ...
+
+    def list_for_run(self, experiment_run_id: str) -> list[BenchmarkRecord]:
+        """Point records of one experiment run, ordered by ``point_index``."""
+        ...
+
+    def delete_for_experiment(self, experiment_id: str) -> int:
+        """Delete every point record of an experiment; ordinary benchmarks are untouched."""
+        ...

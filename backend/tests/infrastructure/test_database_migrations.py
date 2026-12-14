@@ -134,3 +134,46 @@ def test_0004_adds_resources_column_and_keeps_existing_rows_null(tmp_path):
     assert tuple(row) == (None, "inferx-bench-1")
     command.downgrade(config, "0003")
     assert "resources" not in {c["name"] for c in inspect(engine).get_columns("benchmark_runs")}
+
+
+def test_0005_creates_experiment_tables_and_tags_without_touching_rows(tmp_path):
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    url = f"sqlite:///{tmp_path / 'm5.db'}"
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).parents[2] / "migrations"))
+    config.attributes["url"] = url
+    command.upgrade(config, "0004")
+    engine = build_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into benchmark_runs (benchmark_id, created_at, status, model_id, revision,"
+                " prompt_tokens, config, warmup_runs, measured_runs, observations, environment,"
+                " limitations, source) values ('old', :t, 'completed', 'm', 'r', 1, '{}', 0, 0,"
+                " '[]', '{}', '[]', 'live')"
+            ),
+            {"t": datetime(2026, 12, 1, tzinfo=UTC)},
+        )
+    command.upgrade(config, "0005")
+    inspector = inspect(engine)
+    assert {"experiments", "experiment_runs"} <= set(inspector.get_table_names())
+    columns = {c["name"] for c in inspector.get_columns("benchmark_runs")}
+    assert {
+        "experiment_id", "experiment_run_id", "point_index", "point_label",
+        "kv_cache_estimate_bytes",
+    } <= columns  # fmt: skip
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("select experiment_id, experiment_run_id, point_index from benchmark_runs")
+        ).one()
+    assert tuple(row) == (None, None, None)
+    command.downgrade(config, "0004")
+    inspector = inspect(engine)
+    assert "experiments" not in inspector.get_table_names()
+    assert "experiment_id" not in {c["name"] for c in inspector.get_columns("benchmark_runs")}

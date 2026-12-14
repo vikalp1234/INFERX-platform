@@ -115,6 +115,12 @@ class BenchmarkRecord:
     prompt_sha256: str | None = None  # SHA-256 (hex) of the prompt; the text is never stored
     prompt_chars: int | None = None
     resources: ResourceSummary | None = None  # None = not captured (older protocol or sampling off)
+    # Experiment point tags (None for ordinary benchmarks)
+    experiment_id: str | None = None
+    experiment_run_id: str | None = None
+    point_index: int | None = None
+    point_label: str | None = None
+    kv_cache_estimate_bytes: int | None = None  # derived from model config, never measured
 
     @property
     def summaries(self) -> dict[str, MetricSummary]:
