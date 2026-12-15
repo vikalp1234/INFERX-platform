@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-15
+
+Performance Lab: honest statistics, resource capture, saved experiments and their UI. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Release gate: [docs/v2.0.0-verification.md](docs/v2.0.0-verification.md).
+
 ### Added (v2.0.0 line, Plan A: statistics and the benchmark protocol)
 - Benchmark protocol `inferx-bench-1` ([docs/benchmark-protocol.md](docs/benchmark-protocol.md)); records carry `protocol_version`, the prompt's SHA-256 and character count (never the text). Older records are shown as legacy.
 - Percentiles p50/p95/p99 (linear interpolation, type 7) with sample count and method, shown only when n reaches 5 / 20 / 100, otherwise `null` with `insufficient_samples`; outlier counts (reported, never removed). Computed from the stored raw observations on read.
@@ -23,7 +27,16 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Background **experiment runs** (`/v1/experiments/{id}/runs`, `/v1/experiment-runs/{run_id}`, cancel): points run sequentially as ordinary `inferx-bench-2` records tagged with the experiment, run, point index and label; cancel keeps the partial point, a failed point stops the run, a restart marks orphaned runs `failed` / `interrupted`. One run at a time across experiment runs and benchmark jobs.
 - **Results** (`/v1/experiments/{id}/results`) with early-stop counts, a derived (never measured) KV-cache estimate per sweep point and fixed-text comparability warnings, and methodology-first **reports** (`/v1/experiments/{id}/report?format=md|html`; the HTML is self-contained with every dynamic string escaped and no scripts).
 - Benchmark responses gain additive `experiment_id`, `experiment_run_id`, `point_index`, `point_label`, `kv_cache_estimate_bytes` (all `null` for ordinary benchmarks). New error codes `experiment_not_found`, `experiment_run_not_found`, `prompt_hash_mismatch`, `experiment_running`.
-- Migration 0005 (two tables, five nullable columns on `benchmark_runs`). No new dependency. Evidence: [docs/v2.0.0-c-verification.md](docs/v2.0.0-c-verification.md). The experiments UI follows in Plan D.
+- Migration 0005 (two tables, five nullable columns on `benchmark_runs`). No new dependency. Evidence: [docs/v2.0.0-c-verification.md](docs/v2.0.0-c-verification.md). The experiments UI is Plan D.
+
+### Added (v2.0.0 line, Plan D: experiments UI)
+- **Experiments page** (`/experiments`): create from two templates (repeat a prompt, context-length sweep), run with progress and Cancel (a reloaded page re-adopts the running run), results with comparability warnings first, per-point statistics (p50/p95/p99 or "insufficient samples"), a raw-points chart with percentile markers, a latency-versus-context chart (each with a text table), resources per point, Markdown and HTML report download, and delete with confirmation. The prompt of a repeat experiment is never kept by the UI.
+- Demo mode shows two invented experiments, every number badged `demo`; creating, running, cancelling, deleting and downloading are disabled.
+- `GET /v1/experiment-runs?status=running` (additive) so a page can re-adopt the run in progress.
+- No new dependency. Evidence: [docs/v2.0.0-d-verification.md](docs/v2.0.0-d-verification.md); architecture: [docs/architecture/v2.0.0-experiments-ui.md](docs/architecture/v2.0.0-experiments-ui.md).
+
+### Fixed
+- Benchmark Lab: after the tracked job vanished (for example a server restart mid-job) the Run button looked enabled but a click did nothing until the page was reloaded.
 
 ### Changed
 - New benchmarks record `protocol_version` `inferx-bench-2` (was `inferx-bench-1`); the limitations list gains a sampling line. Comparing across versions shows the existing "protocol version differs" warning.
