@@ -1,4 +1,8 @@
-"""Bundled synthetic sample dataset(s): written for this project, no third-party content."""
+"""Bundled synthetic sample dataset(s): written for this project, no third-party content.
+
+Prompts are completion-style ("7 + 8 =") because INFERX sends raw text with no chat template: an
+instruct model asked a question in prose answered with an empty string on the default model.
+"""
 
 import json
 
@@ -19,9 +23,7 @@ _ARITHMETIC = (
 
 def _jsonl() -> str:
     lines = (
-        json.dumps(
-            {"prompt": f"What is {a} {op} {b}? Answer with just the number.", "reference": str(r)}
-        )
+        json.dumps({"prompt": f"{a} {op} {b} =", "reference": str(r)})
         for a, op, b, r in _ARITHMETIC
     )
     return "\n".join(lines) + "\n"

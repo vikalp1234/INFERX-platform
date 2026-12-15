@@ -24,3 +24,11 @@ def test_sample_items_are_within_limits():
 def test_unknown_sample_raises():
     with pytest.raises(InvalidEvaluationError):
         load_sample("nope")
+
+
+def test_sample_prompts_are_completion_style_for_models_without_a_chat_template():
+    # INFERX sends prompts as raw text. An instruct model given a question such as "What is
+    # 2 + 3?" answered with an empty string on the default model, so every item scored 0.0.
+    # "2 + 3 =" gets a real completion.
+    for item in load_sample(SAMPLE_DATASET_ID).items:
+        assert item.prompt.endswith(" =") and "?" not in item.prompt
