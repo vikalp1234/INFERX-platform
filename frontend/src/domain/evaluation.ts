@@ -141,3 +141,29 @@ export function validateEvaluationRequest(r: EvaluationRequest): string[] {
   }
   return problems;
 }
+
+const oneDecimal = (v: number): string => new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v);
+
+/** "p50 50.0 · p95 n/a (insufficient samples: 2 of 20 needed) · p99 … ms". Never renders an insufficient percentile as a number. */
+export function formatEvalPercentiles(p: EvaluationSummary["ttftMs"], unit: string): string {
+  const parts = (["p50", "p95", "p99"] as const).map((key) => {
+    const r = p[key];
+    if (r.value !== null && Number.isFinite(r.value)) return `${key} ${oneDecimal(r.value)}`;
+    if (r.reason === "insufficient_samples") return `${key} n/a (insufficient samples: ${r.n} of ${r.requiredN} needed)`;
+    return `${key} n/a`;
+  });
+  return `${parts.join(" · ")} ${unit}`;
+}
+
+/** A signed delta with percent; never Infinity or NaN. Scores have no unit and two decimals. */
+export function evaluationDeltaText(m: EvaluationMetricComparison): string {
+  if (m.delta === null || !Number.isFinite(m.delta)) return "n/a";
+  const isScore = m.metric === "score" || m.metric === "pass_rate";
+  const sign = m.delta > 0 ? "+" : "";
+  const value = isScore ? m.delta.toFixed(2) : `${oneDecimal(m.delta)} ms`;
+  const percent = m.deltaPercent === null || !Number.isFinite(m.deltaPercent) ? "n/a" : `${m.deltaPercent > 0 ? "+" : ""}${m.deltaPercent.toFixed(1)}%`;
+  return `${sign}${value} (${percent})`;
+}
+
+export const evaluationMeanText = (m: EvaluationMetricComparison, v: number | null): string =>
+  v === null || !Number.isFinite(v) ? "n/a" : m.metric === "score" || m.metric === "pass_rate" ? v.toFixed(2) : `${oneDecimal(v)} ms`;
