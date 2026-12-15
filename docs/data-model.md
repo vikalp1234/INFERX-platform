@@ -97,6 +97,10 @@ erDiagram
 
 Relations are logical (no foreign keys), so deleting an experiment is done in code: its run rows and its point records go together, ordinary benchmarks stay. The five new `benchmark_runs` columns are nullable, so earlier rows stay valid. Experiments hold no prompt text: a repeat experiment keeps a hash and a length, a sweep keeps its recipe.
 
+## Evaluations (v2.2.0, migration 0006)
+
+One table, `evaluation_runs`, one row per finished evaluation (jobs are in memory, so there is no "running" row). Columns: `evaluation_id` (PK), `created_at`, `label`, `status` (`completed` | `failed` | `cancelled`), `error_code`, `model_id`, `revision`, `evaluator_name`, `evaluator_version`, `dataset_name`, `dataset_source`, `dataset_licence`, `dataset_sha256`, `dataset_item_count`, and JSON columns `config`, `items`, `environment`, `limitations`, plus `protocol_version`. Each element of `items` holds `index`, `status`, `score`, `failure_code`, `prompt_tokens`, `output_tokens`, `ttft_ms`, `total_ms` and `output_sha256`; summaries are computed on read. No column can hold dataset, reference, prompt or generated text. Indexes: `created_at` and `dataset_sha256`.
+
 ## What is not stored
 
 No prompt text, no generated text, no token IDs. Only counts, configuration, timings and the environment. Prompt retention would be an explicit opt-in (not implemented). To delete data: `DELETE /v1/runs/{request_id}` or remove the SQLite file (and its `-wal`/`-shm` companions).

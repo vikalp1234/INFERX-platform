@@ -82,6 +82,22 @@ The engine is chosen by configuration (`INFERX_ENGINE`, default `transformers`, 
 
 A request that **uses** a control the engine lacks gets `422 unsupported_capability` before any work starts (before the request queue, so it never waits): `top_k`, `top_p`, `seed` count as used when not null (`seed: 0` is used), `repetition_penalty` when not 1.0. `/v1/generate/stream` also needs `streaming`; benchmarks, benchmark jobs and experiment runs need `token_timings` (sweeps also `kv_cache_estimate`). `temperature`, `max_new_tokens` and greedy decoding are baseline for every engine. New benchmarks, runs and reports record `engine` and `engine_version` in their environment (older records lack them). The `transformers` engine supports everything except `batching` and `quantization`.
 
+## Evaluation (v2.2.0)
+
+Protocol and meaning of scores: [evaluation-protocol.md](evaluation-protocol.md). All routes are for local or trusted use (no authentication).
+
+| Route | Purpose |
+|---|---|
+| `GET /v1/evaluators` | `{items: [{name, version, limitations}]}` |
+| `GET /v1/evaluations/samples` | bundled sample datasets with provenance and SHA-256 |
+| `POST /v1/evaluations/jobs` | start a background evaluation (202). Body: exactly one of `dataset` (JSON Lines text) or `sample_dataset`; `provenance {name, source, licence}` required with `dataset`; `evaluator`; `label`; the generation fields (`max_new_tokens`, `temperature`, `top_k`, `top_p`, `repetition_penalty`, `seed`) |
+| `GET /v1/evaluations/jobs`, `GET /v1/evaluations/jobs/{job_id}`, `POST /v1/evaluations/jobs/{job_id}/cancel` | list, poll (counts and `evaluation_id` once finished, never text), cancel (idempotent) |
+| `GET /v1/evaluations?limit=&offset=`, `GET /v1/evaluations/{id}` | history and one record (scores, counts, timings, hashes; no text) |
+| `GET /v1/evaluations/compare?a=&b=` | means and deltas with warnings |
+| `GET /v1/evaluations/{id}/export?format=json\|md` | manifest, summary and items; no prompt, reference or output text |
+
+Errors: `422 invalid_dataset` (malformed dataset; message has a line number and fixed text, never content), `422 invalid_request` (unknown evaluator, bad config), `422 evaluations_not_comparable` (different dataset or evaluator version, or an incomplete record), `404 evaluation_not_found`, `404 evaluation_job_not_found`, plus the usual `unsupported_capability` and `429 overloaded` (one job of any kind at a time). The body cap for `POST /v1/evaluations/jobs` is `2 x INFERX_EVAL_MAX_DATASET_BYTES + 65536` (413 `payload_too_large` above it); every other route keeps `INFERX_MAX_BODY_BYTES`. Settings: `INFERX_EVAL_MAX_ITEMS` (100) and `INFERX_EVAL_MAX_DATASET_BYTES` (1048576).
+
 ## Streaming (SSE)
 
 `Content-Type: text/event-stream`. Events:
