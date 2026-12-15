@@ -49,13 +49,13 @@ describe("navigation and landmarks", () => {
     renderApp(makeApi(), "/registry");
     const nav = screen.getByRole("navigation", { name: /main/i });
     const links = Array.from(nav.querySelectorAll("a"));
-    expect(links.map((a) => a.textContent)).toEqual(["Overview", "Playground", "Visualizer", "Benchmarks", "Model registry"]);
+    expect(links.map((a) => a.textContent)).toEqual(["Overview", "Playground", "Visualizer", "Benchmarks", "Experiments", "Model registry"]);
     expect(screen.getByRole("link", { name: "Model registry" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
     await screen.findByRole("main");
   });
 
-  it("lets the nav wrap on narrow screens (five links overflowed 375 px when it could not)", async () => {
+  it("lets the nav wrap on narrow screens (six links overflowed 375 px when it could not)", async () => {
     renderApp(makeApi());
     const list = screen.getByRole("navigation", { name: /main/i }).querySelector("ul");
     expect(list).toHaveClass("flex-wrap");
@@ -86,6 +86,8 @@ describe("navigation and landmarks", () => {
     expect(screen.getByRole("link", { name: "Visualizer" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Benchmarks" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link", { name: "Experiments" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("link", { name: "Model registry" })).toHaveFocus();
   });
