@@ -226,14 +226,19 @@ def test_get_model_status_reflects_load_state():
 
     fake = FakeModelExecution()
     lc = lifecycle_for(fake)
-    uc = GetModelStatus(lc, SPEC, control_enabled=False)
+    uc = GetModelStatus(lc, SPEC, control_enabled=False, engine=fake.capabilities())
     assert (uc.execute().loaded, uc.execute().state) == (False, "unloaded")
     lc.load()
     status = uc.execute()
     assert (status.loaded, status.state) == (True, "ready")
     assert (status.model_id, status.revision) == (SPEC.model_id, SPEC.revision)
     assert status.control_enabled is False
-    assert GetModelStatus(lc, SPEC, control_enabled=True).execute().control_enabled is True
+    assert (
+        GetModelStatus(lc, SPEC, control_enabled=True, engine=fake.capabilities())
+        .execute()
+        .control_enabled
+        is True
+    )
 
 
 def test_generate_text_with_gate_releases_slot_after_failure():

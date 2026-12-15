@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.bootstrap.app_factory import create_app
@@ -65,3 +66,47 @@ def test_full_capability_engine_accepts_every_control():
         json=body(temperature=0.5, top_k=5, top_p=0.9, repetition_penalty=1.2, seed=0),
     )
     assert ok.status_code == 200, ok.text
+
+
+FLAG_ORDER = [
+    "streaming", "cancellation", "seed", "top_k", "top_p",
+    "repetition_penalty", "token_timings", "kv_cache_estimate", "batching", "quantization",
+]  # fmt: skip
+
+
+def test_model_status_reports_the_engine_and_all_ten_flags():
+    client, *_ = make(ReducedModelExecution())
+    engine = client.get("/v1/model").json()["engine"]
+    assert (engine["name"], engine["version"]) == ("reduced", "0")
+    assert list(engine["capabilities"]) == FLAG_ORDER
+    assert [k for k, v in engine["capabilities"].items() if v] == [
+        "streaming", "top_p", "token_timings", "kv_cache_estimate",
+    ]  # fmt: skip
+    full = make(FakeModelExecution())[0].get("/v1/model").json()["engine"]
+    assert (full["name"], full["capabilities"]["seed"]) == ("fake", True)
+
+
+def test_a_stored_benchmark_carries_the_engine_in_its_environment():
+    client, _, benchmarks = make(FakeModelExecution())
+    response = client.post("/v1/benchmarks", json=body(warmup_runs=0, measured_runs=1))
+    assert response.status_code == 200, response.text
+    env = response.json()["environment"]
+    assert (env["engine"], env["engine_version"]) == ("fake", "0")
+
+
+@pytest.mark.parametrize("name", ["", "vllm", "Transformers"])
+def test_unknown_engine_fails_at_build_with_the_registered_names(name):
+    with pytest.raises(ValueError) as info:
+        build_container(Settings(_env_file=None, engine=name))
+    assert str(info.value) == f"unknown engine {name!r}; registered: transformers"
+
+
+def test_an_injected_execution_wins_over_the_engine_setting():
+    container = build_container(
+        Settings(_env_file=None, engine="vllm"),
+        FakeModelExecution(),
+        run_repository=InMemoryRunRepository(),
+        benchmark_repository=InMemoryBenchmarkRepository(),
+        experiment_repository=InMemoryExperimentRepository(),
+    )
+    assert container.execution.capabilities().engine == "fake"

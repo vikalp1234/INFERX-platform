@@ -106,6 +106,20 @@ class Container:
         logger.info("shutdown_finished")
 
 
+ENGINES: dict[str, Callable[[Settings], ModelExecutionPort]] = {
+    "transformers": lambda settings: TransformersInferenceAdapter(device=settings.device),
+}
+
+
+def _build_execution(settings: Settings) -> ModelExecutionPort:
+    factory = ENGINES.get(settings.engine)
+    if factory is None:
+        raise ValueError(
+            f"unknown engine {settings.engine!r}; registered: {', '.join(sorted(ENGINES))}"
+        )
+    return factory(settings)
+
+
 def build_container(
     settings: Settings,
     execution: ModelExecutionPort | None = None,
@@ -115,7 +129,8 @@ def build_container(
     experiment_repository: ExperimentRepository | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
-    execution = execution or TransformersInferenceAdapter(device=settings.device)
+    execution = execution or _build_execution(settings)
+    caps = execution.capabilities()
     dispose: Callable[[], None] = _noop
     if run_repository is None or benchmark_repository is None or experiment_repository is None:
         engine = build_engine(settings.database_url)
@@ -125,7 +140,9 @@ def build_container(
         benchmark_repository = benchmark_repository or SqlAlchemyBenchmarkRepository(sessions)
         experiment_repository = experiment_repository or SqlAlchemyExperimentRepository(sessions)
     recorder = RunRecorder(
-        run_repository, SystemEnvironmentProbe(settings.device), settings.to_model_spec()
+        run_repository,
+        SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version),
+        settings.to_model_spec(),
     )
     limits = settings.to_input_limits()
     gate = RequestGate(settings.to_gate_config())
@@ -136,7 +153,7 @@ def build_container(
         load_timeout_s=settings.model_load_timeout_s,
         unload_timeout_s=settings.model_unload_timeout_s,
     )
-    probe = SystemEnvironmentProbe(settings.device)
+    probe = SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version)
     resource_probe = resource_probe or PsutilResourceProbe()
     run_benchmark = RunBenchmark(
         execution,
@@ -181,7 +198,7 @@ def build_container(
         run_history=RunHistory(run_repository),
         stream_generation=StreamGeneration(execution, limits, gate, lifecycle, recorder, guard),
         get_model_status=GetModelStatus(
-            lifecycle, settings.to_model_spec(), settings.model_control_enabled
+            lifecycle, settings.to_model_spec(), settings.model_control_enabled, caps
         ),
         run_benchmark=run_benchmark,
         benchmark_history=BenchmarkHistory(benchmark_repository),

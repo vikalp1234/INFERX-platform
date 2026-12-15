@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.adapters.inbound.http.dependencies import Deps
-from app.adapters.inbound.http.schemas import ModelStatusResponse
+from app.adapters.inbound.http.schemas import EngineResponse, ModelStatusResponse
 from app.application.dto.model_status import ModelStatus
 
 model_router = APIRouter(prefix="/v1")
@@ -14,6 +14,11 @@ def _response(status: ModelStatus) -> ModelStatusResponse:
         model_id=status.model_id,
         revision=status.revision,
         control_enabled=status.control_enabled,
+        engine=EngineResponse(
+            name=status.engine.engine,
+            version=status.engine.engine_version,
+            capabilities=status.engine.flags(),
+        ),
     )
 
 

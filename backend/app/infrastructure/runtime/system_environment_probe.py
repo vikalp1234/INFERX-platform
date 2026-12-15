@@ -28,8 +28,12 @@ def _inferx_version() -> str:
 class SystemEnvironmentProbe:
     """Reads installed package versions from metadata; never imports torch/transformers."""
 
-    def __init__(self, device: str) -> None:
+    def __init__(
+        self, device: str, engine: str = "unknown", engine_version: str = "unknown"
+    ) -> None:
         self._device = device
+        self._engine = engine
+        self._engine_version = engine_version
 
     def snapshot(self) -> dict[str, str]:
         return {
@@ -41,4 +45,6 @@ class SystemEnvironmentProbe:
             "transformers": _version("transformers"),
             "cpu_count": str(psutil.cpu_count() or 1),
             "ram_total_mb": str(psutil.virtual_memory().total // (1024 * 1024)),
+            "engine": self._engine,
+            "engine_version": self._engine_version,
         }
