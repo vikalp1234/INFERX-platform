@@ -4,6 +4,23 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-15
+
+Evaluation: score the loaded model on a dataset with a deterministic evaluator, beside its latency. Protocol `inferx-eval-1`. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Observability (metrics and traces) is the later v2.2.1. Evidence: [docs/v2.2.0-verification.md](docs/v2.2.0-verification.md); protocol: [docs/evaluation-protocol.md](docs/evaluation-protocol.md); architecture: [docs/architecture/v2.2.0-evaluation.md](docs/architecture/v2.2.0-evaluation.md).
+
+### Added
+- **Datasets** as JSON Lines (`prompt`, `reference`) pasted or chosen from the bundled `sample-arithmetic-v1` (20 synthetic completion-style items). Caps `INFERX_EVAL_MAX_ITEMS` (100) and `INFERX_EVAL_MAX_DATASET_BYTES` (1,048,576), checked before any model work; a malformed dataset is `422 invalid_dataset` with a line number and fixed text, never content. A pasted dataset needs name, source and licence (supplier-stated, not verified); the record stores them with the dataset's SHA-256.
+- **Evaluators** `exact_match`, `contains`, `token_f1` (all version `1`; lexical, NFKC + casefold + whitespace normalisation; an empty reference never scores) with their limitations returned by `GET /v1/evaluators`.
+- **Background evaluation jobs** (`/v1/evaluations/jobs`, poll, cancel) sharing the single exclusive slot with benchmark jobs and experiment runs (429 `overloaded` when busy); the capability guard runs first (`token_timings` and every used control). One failing item is recorded with its code and the run continues; cancel keeps a partial, incomplete record.
+- **Records** (`/v1/evaluations`, `/v1/evaluations/{id}`) holding scores, counts, timings, failure codes and SHA-256 hashes of outputs. **Dataset, prompt, reference and generated text are never stored, logged, exported or returned.** Means are over scored items beside the failure count; all-failed gives `null` ("—"), never 0.
+- **Compare** (`/v1/evaluations/compare`) refuses with 422 `evaluations_not_comparable` unless both are complete and share dataset hash, evaluator and evaluator version; otherwise means and deltas with fixed-text warnings. **Export** as JSON or Markdown, with no text.
+- New error codes `invalid_dataset`, `evaluations_not_comparable`, `evaluation_not_found`, `evaluation_job_not_found`. The dataset route has its own body cap (`2 x INFERX_EVAL_MAX_DATASET_BYTES + 65536`); every other route keeps `INFERX_MAX_BODY_BYTES`.
+- Migration 0006 (`evaluation_runs`). No new dependency.
+- **Evaluation page** (`/evaluation`): sample or pasted dataset, evaluator with its limitations, capability-gated sampling controls, live progress and Cancel (a reloaded page re-adopts a running job), results with provenance, per-item table, percentiles or "insufficient samples", history, compare and JSON/Markdown download. Pasted text is cleared once the server accepts the job and never enters query caches, storage or URLs. Demo mode shows labelled fixtures and cannot run.
+
+### Not included
+No LLM-as-judge, semantic or code-execution evaluators, no dataset storage or library, no multi-turn or chat-template handling (prompts are sent as raw text, so instruct models do best on completion-style prompts), no observability (v2.2.1), no second engine.
+
 ## [2.1.0] - 2026-12-15
 
 Engine capabilities: engines declare what they support and unsupported requests fail safely. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Evidence: [docs/v2.1.0-verification.md](docs/v2.1.0-verification.md); architecture: [docs/architecture/v2.1.0-engine-capabilities.md](docs/architecture/v2.1.0-engine-capabilities.md).
