@@ -126,3 +126,29 @@ describe("demo resources", () => {
     for (const b of withResources) expect(b.resources?.gpu).toBe("not captured");
   });
 });
+
+describe("demo evaluations", () => {
+  it("serves labelled fixture history and the sample list but cannot run", async () => {
+    const page = await api.listEvaluations({ limit: 10, offset: 0 });
+    expect(page.total).toBeGreaterThan(0);
+    const first = await api.getEvaluation(page.items[0]!.evaluationId);
+    expect(first.environment["source"]).toBe("demo");
+    expect((await api.listSampleDatasets()).length).toBeGreaterThan(0);
+    expect((await api.listEvaluators()).map((e) => e.name)).toEqual(["exact_match", "contains", "token_f1"]);
+    expect(await api.listEvaluationJobs()).toEqual([]);
+    await expect(api.startEvaluationJob({} as never)).rejects.toMatchObject({ code: "demo_mode" });
+    await expect(api.cancelEvaluationJob("x")).rejects.toMatchObject({ code: "demo_mode" });
+    await expect(api.getEvaluation("nope")).rejects.toMatchObject({ code: "evaluation_not_found", status: 404 });
+  });
+  it("compares two fixtures and refuses nothing it cannot explain", async () => {
+    const page = await api.listEvaluations({ limit: 10, offset: 0 });
+    const ids = page.items.map((e) => e.evaluationId);
+    const cmp = await api.compareEvaluations(ids[0]!, ids[1]!);
+    expect(cmp.metrics.map((m) => m.metric)).toEqual(["score", "pass_rate", "ttft_ms", "total_ms"]);
+  });
+  it("exports a demo document with the synthetic notice", async () => {
+    const page = await api.listEvaluations({ limit: 1, offset: 0 });
+    const file = await api.exportEvaluation(page.items[0]!.evaluationId, "json");
+    expect(file.content).toContain("Synthetic sample data");
+  });
+});

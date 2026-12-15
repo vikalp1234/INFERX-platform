@@ -1,4 +1,5 @@
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { EvaluationComparison, EvaluationJob, EvaluationPage, EvaluationRecord, EvaluationRequest, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
 import type { Experiment, ExperimentPage, ExperimentRequest, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { ModelStatus } from "../../domain/model";
@@ -45,6 +46,20 @@ export interface InferxApi {
   cancelExperimentRun(runId: string): Promise<ExperimentRun>;
   getExperimentResults(experimentId: string, runId?: string): Promise<ExperimentResults>;
   exportExperimentReport(experimentId: string, format: "md" | "html", runId?: string): Promise<ExportedFile>;
+  listEvaluators(): Promise<EvaluatorInfo[]>;
+  listSampleDatasets(): Promise<SampleDataset[]>;
+  /** Starts a background evaluation (one job of any kind at a time). `req.dataset` is sent once
+   * and never kept by the client. Poll with `getEvaluationJob`. */
+  startEvaluationJob(req: EvaluationRequest, signal?: AbortSignal): Promise<EvaluationJob>;
+  getEvaluationJob(id: string): Promise<EvaluationJob>;
+  listEvaluationJobs(): Promise<EvaluationJob[]>;
+  /** Cooperative: takes effect before the next item. */
+  cancelEvaluationJob(id: string): Promise<EvaluationJob>;
+  listEvaluations(p: { limit: number; offset: number }): Promise<EvaluationPage>;
+  getEvaluation(id: string): Promise<EvaluationRecord>;
+  /** Rejects with `evaluations_not_comparable` (422) unless both are complete, on the same dataset and evaluator version. */
+  compareEvaluations(a: string, b: string): Promise<EvaluationComparison>;
+  exportEvaluation(id: string, format: "json" | "md"): Promise<ExportedFile>;
   /** Point-in-time machine snapshot. Fetched on demand, never polled. */
   getSystemResources(): Promise<SystemResources>;
 }

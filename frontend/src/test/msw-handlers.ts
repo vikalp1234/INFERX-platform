@@ -170,3 +170,59 @@ export const experimentResultsBody = {
   warnings: ["2 of 20 runs stopped early at point 64 tokens"],
   percentile_method: "linear interpolation between order statistics (type 7)",
 };
+
+const evalPct = (value: number | null, n: number, requiredN: number) => ({ value, n, required_n: requiredN, reason: value === null ? "insufficient_samples" : null });
+
+export const evaluationBody = {
+  evaluation_id: "ev-1",
+  created_at: "2026-12-15T10:00:00.000Z",
+  label: "baseline",
+  status: "completed",
+  error_code: null,
+  model_id: "test/model",
+  revision: "rev-1",
+  evaluator_name: "contains",
+  evaluator_version: "1",
+  dataset: { name: "sample-arithmetic-v1", source: "bundled synthetic sample", licence: "project-authored", sha256: "a".repeat(64), item_count: 3 },
+  config: { max_new_tokens: 8, temperature: 0 },
+  items: [
+    { index: 0, status: "scored", score: 1, failure_code: null, prompt_tokens: 5, output_tokens: 3, ttft_ms: 10.5, total_ms: 40, output_sha256: "b".repeat(64) },
+    { index: 1, status: "scored", score: 0, failure_code: null, prompt_tokens: 5, output_tokens: 3, ttft_ms: 11, total_ms: 41, output_sha256: "c".repeat(64) },
+    { index: 2, status: "failed", score: null, failure_code: "inference_failed", prompt_tokens: null, output_tokens: null, ttft_ms: null, total_ms: null, output_sha256: null },
+  ],
+  summary: {
+    n_items: 3,
+    n_scored: 2,
+    n_failed: 1,
+    n_not_run: 0,
+    score_mean: 0.5,
+    pass_rate: 0.5,
+    ttft_ms: { p50: evalPct(null, 2, 5), p95: evalPct(null, 2, 20), p99: evalPct(null, 2, 100) },
+    total_ms: { p50: evalPct(null, 2, 5), p95: evalPct(null, 2, 20), p99: evalPct(null, 2, 100) },
+    ttft_ms_mean: 10.75,
+    total_ms_mean: 40.5,
+    complete: true,
+    percentile_method: "linear interpolation between order statistics (type 7)",
+  },
+  environment: { engine: "fake" },
+  limitations: ["A score is this evaluator on this dataset."],
+  protocol_version: "inferx-eval-1",
+};
+
+export const evaluationJobBody = {
+  job_id: "ejob-1",
+  status: "running",
+  created_at: "2026-12-15T10:00:00.250Z",
+  label: "baseline",
+  completed_items: 2,
+  total_items: 20,
+  evaluation_id: null,
+  error_code: null,
+};
+
+export const evaluationComparisonBody = {
+  a: "ev-1",
+  b: "ev-2",
+  metrics: [{ metric: "score", n_a: 2, n_b: 3, mean_a: 0.5, mean_b: 1, delta: 0.5, delta_percent: 100 }],
+  warnings: ["generation config differs"],
+};

@@ -14,6 +14,17 @@ import {
   type PercentileResult,
   type ResourceSummary,
 } from "../../domain/benchmark";
+import type {
+  DatasetProvenance,
+  EvaluationComparison,
+  EvaluationItem,
+  EvaluationJob,
+  EvaluationPage,
+  EvaluationRecord,
+  EvaluationSummary,
+  EvaluatorInfo,
+  SampleDataset,
+} from "../../domain/evaluation";
 import type { Experiment, ExperimentPage, ExperimentPoint, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { SystemResources } from "../../domain/resources";
 import type { GenerationMetrics } from "../../domain/generation";
@@ -374,4 +385,164 @@ export function toExperimentResults(data: unknown): ExperimentResults {
     warnings: Array.isArray(d["warnings"]) ? d["warnings"].filter((x): x is string => typeof x === "string") : [],
     percentileMethod: typeof d["percentile_method"] === "string" ? d["percentile_method"] : "",
   };
+}
+
+
+const EVAL_STATUSES = ["completed", "failed", "cancelled"] as const;
+const PERCENTILE_KEYS = [
+  ["p50", 5],
+  ["p95", 20],
+  ["p99", 100],
+] as const;
+
+function toEvalPercentiles(v: unknown, n: number): EvaluationSummary["ttftMs"] {
+  const raw = typeof v === "object" && v !== null ? (v as Json) : {};
+  const [p50, p95, p99] = PERCENTILE_KEYS.map(([key, need]) => toPercentile(raw[key], n, need));
+  return { p50: p50 as PercentileResult, p95: p95 as PercentileResult, p99: p99 as PercentileResult };
+}
+
+function toEvaluationItem(v: unknown): EvaluationItem {
+  const d = asRecord(v, "evaluation item");
+  if (d["status"] !== "scored" && d["status"] !== "failed") throw bad("evaluation item");
+  return {
+    index: intOr0(d["index"]),
+    status: d["status"],
+    score: numOrNull(d["score"]),
+    failureCode: strOrNull(d["failure_code"]),
+    promptTokens: numOrNull(d["prompt_tokens"]),
+    outputTokens: numOrNull(d["output_tokens"]),
+    ttftMs: numOrNull(d["ttft_ms"]),
+    totalMs: numOrNull(d["total_ms"]),
+    outputSha256: strOrNull(d["output_sha256"]),
+  };
+}
+
+function toEvaluationSummary(v: unknown): EvaluationSummary {
+  const d = asRecord(v, "evaluation summary");
+  const nScored = intOr0(d["n_scored"]);
+  return {
+    nItems: intOr0(d["n_items"]),
+    nScored,
+    nFailed: intOr0(d["n_failed"]),
+    nNotRun: intOr0(d["n_not_run"]),
+    scoreMean: numOrNull(d["score_mean"]),
+    passRate: numOrNull(d["pass_rate"]),
+    ttftMs: toEvalPercentiles(d["ttft_ms"], nScored),
+    totalMs: toEvalPercentiles(d["total_ms"], nScored),
+    ttftMsMean: numOrNull(d["ttft_ms_mean"]),
+    totalMsMean: numOrNull(d["total_ms_mean"]),
+    complete: d["complete"] === true,
+  };
+}
+
+function toDatasetProvenance(v: unknown): DatasetProvenance {
+  const d = asRecord(v, "dataset provenance");
+  return {
+    name: str(d["name"], "dataset provenance"),
+    source: str(d["source"], "dataset provenance"),
+    licence: str(d["licence"], "dataset provenance"),
+    sha256: str(d["sha256"], "dataset provenance"),
+    itemCount: intOr0(d["item_count"]),
+  };
+}
+
+const stringMap = (v: unknown): Record<string, string> =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v as Json).filter((e): e is [string, string] => typeof e[1] === "string"))
+    : {};
+
+export function toEvaluation(data: unknown): EvaluationRecord {
+  const d = asRecord(data, "evaluation");
+  if (!Array.isArray(d["items"])) throw bad("evaluation");
+  return {
+    evaluationId: str(d["evaluation_id"], "evaluation"),
+    createdAt: new Date(str(d["created_at"], "evaluation")),
+    label: strOrNull(d["label"]),
+    status: EVAL_STATUSES.find((s) => s === d["status"]) ?? "unknown",
+    errorCode: strOrNull(d["error_code"]),
+    modelId: str(d["model_id"], "evaluation"),
+    revision: str(d["revision"], "evaluation"),
+    evaluatorName: str(d["evaluator_name"], "evaluation"),
+    evaluatorVersion: str(d["evaluator_version"], "evaluation"),
+    dataset: toDatasetProvenance(d["dataset"]),
+    config: typeof d["config"] === "object" && d["config"] !== null ? (d["config"] as Record<string, unknown>) : {},
+    items: d["items"].map(toEvaluationItem),
+    summary: toEvaluationSummary(d["summary"]),
+    environment: stringMap(d["environment"]),
+    limitations: Array.isArray(d["limitations"]) ? d["limitations"].filter((x): x is string => typeof x === "string") : [],
+    protocolVersion: str(d["protocol_version"], "evaluation"),
+  };
+}
+
+export function toEvaluationPage(data: unknown): EvaluationPage {
+  const d = asRecord(data, "evaluation list");
+  if (!Array.isArray(d["items"]) || typeof d["total"] !== "number") throw bad("evaluation list");
+  return { items: d["items"].map(toEvaluation), total: d["total"] };
+}
+
+export function toEvaluationJob(data: unknown): EvaluationJob {
+  const d = asRecord(data, "evaluation job");
+  return {
+    jobId: str(d["job_id"], "evaluation job"),
+    status: JOB_STATUSES.find((s) => s === d["status"]) ?? "unknown",
+    createdAt: new Date(str(d["created_at"], "evaluation job")),
+    label: strOrNull(d["label"]),
+    completedItems: intOr0(d["completed_items"]),
+    totalItems: intOr0(d["total_items"]),
+    evaluationId: strOrNull(d["evaluation_id"]),
+    errorCode: strOrNull(d["error_code"]),
+  };
+}
+
+export function toEvaluationJobList(data: unknown): EvaluationJob[] {
+  const d = asRecord(data, "evaluation job list");
+  if (!Array.isArray(d["items"])) throw bad("evaluation job list");
+  return d["items"].map(toEvaluationJob);
+}
+
+export function toEvaluationComparison(data: unknown): EvaluationComparison {
+  const d = asRecord(data, "evaluation comparison");
+  if (!Array.isArray(d["metrics"])) throw bad("evaluation comparison");
+  return {
+    a: str(d["a"], "evaluation comparison"),
+    b: str(d["b"], "evaluation comparison"),
+    metrics: d["metrics"].map((m) => {
+      const r = asRecord(m, "evaluation metric");
+      return {
+        metric: str(r["metric"], "evaluation metric"),
+        nA: intOr0(r["n_a"]),
+        nB: intOr0(r["n_b"]),
+        meanA: numOrNull(r["mean_a"]),
+        meanB: numOrNull(r["mean_b"]),
+        delta: numOrNull(r["delta"]),
+        deltaPercent: numOrNull(r["delta_percent"]),
+      };
+    }),
+    warnings: Array.isArray(d["warnings"]) ? d["warnings"].filter((x): x is string => typeof x === "string") : [],
+  };
+}
+
+export function toEvaluators(data: unknown): EvaluatorInfo[] {
+  const d = asRecord(data, "evaluator list");
+  if (!Array.isArray(d["items"])) throw bad("evaluator list");
+  return d["items"].map((e) => {
+    const r = asRecord(e, "evaluator");
+    return { name: str(r["name"], "evaluator"), version: str(r["version"], "evaluator"), limitations: str(r["limitations"], "evaluator") };
+  });
+}
+
+export function toSampleDatasets(data: unknown): SampleDataset[] {
+  const d = asRecord(data, "sample list");
+  if (!Array.isArray(d["items"])) throw bad("sample list");
+  return d["items"].map((e) => {
+    const r = asRecord(e, "sample dataset");
+    return {
+      id: str(r["id"], "sample dataset"),
+      name: str(r["name"], "sample dataset"),
+      itemCount: intOr0(r["item_count"]),
+      sha256: str(r["sha256"], "sample dataset"),
+      source: str(r["source"], "sample dataset"),
+      licence: str(r["licence"], "sample dataset"),
+    };
+  });
 }

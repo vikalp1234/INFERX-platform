@@ -2,13 +2,14 @@ import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { EvaluationComparison, EvaluationJob, EvaluationPage, EvaluationRecord, EvaluationRequest, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
 import type { Experiment, ExperimentPage, ExperimentRequest, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { SystemResources } from "../../domain/resources";
 import type { TokenizeResult } from "../../domain/tokenize";
 import { type SseMessage, parseSse } from "./sse";
-import { toBenchmark, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult } from "./mappers";
+import { toBenchmark, toEvaluation, toEvaluationComparison, toEvaluationJob, toEvaluationJobList, toEvaluationPage, toEvaluators, toSampleDatasets, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult } from "./mappers";
 
 export function generateBody(req: GenerateRequest): Record<string, unknown> {
   return {
@@ -214,6 +215,67 @@ export class HttpInferxApi implements InferxApi {
     const disposition = res.headers.get("Content-Disposition") ?? "";
     const named = /filename="([^"\\/]+)"/.exec(disposition)?.[1];
     return { filename: named ?? `benchmark-${id}.csv`, mime: "text/csv", content: await res.text() };
+  }
+
+  async listEvaluators(): Promise<EvaluatorInfo[]> {
+    return toEvaluators(await this.request("/v1/evaluators"));
+  }
+
+  async listSampleDatasets(): Promise<SampleDataset[]> {
+    return toSampleDatasets(await this.request("/v1/evaluations/samples"));
+  }
+
+  async startEvaluationJob(req: EvaluationRequest, signal?: AbortSignal): Promise<EvaluationJob> {
+    const body = {
+      dataset: req.dataset,
+      sample_dataset: req.sampleDataset,
+      provenance: req.provenance,
+      evaluator: req.evaluator,
+      label: req.label,
+      max_new_tokens: req.maxNewTokens,
+      temperature: req.temperature,
+      top_k: req.topK,
+      top_p: req.topP,
+      repetition_penalty: req.repetitionPenalty,
+      seed: req.seed,
+    };
+    return toEvaluationJob(await this.request("/v1/evaluations/jobs", jsonInit(body, signal)));
+  }
+
+  async getEvaluationJob(id: string): Promise<EvaluationJob> {
+    return toEvaluationJob(await this.request(`/v1/evaluations/jobs/${encodeURIComponent(id)}`));
+  }
+
+  async listEvaluationJobs(): Promise<EvaluationJob[]> {
+    return toEvaluationJobList(await this.request("/v1/evaluations/jobs"));
+  }
+
+  async cancelEvaluationJob(id: string): Promise<EvaluationJob> {
+    return toEvaluationJob(await this.request(`/v1/evaluations/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }));
+  }
+
+  async listEvaluations(p: { limit: number; offset: number }): Promise<EvaluationPage> {
+    const params = new URLSearchParams({ limit: String(p.limit), offset: String(p.offset) });
+    return toEvaluationPage(await this.request(`/v1/evaluations?${params.toString()}`));
+  }
+
+  async getEvaluation(id: string): Promise<EvaluationRecord> {
+    return toEvaluation(await this.request(`/v1/evaluations/${encodeURIComponent(id)}`));
+  }
+
+  async compareEvaluations(a: string, b: string): Promise<EvaluationComparison> {
+    const params = new URLSearchParams({ a, b });
+    return toEvaluationComparison(await this.request(`/v1/evaluations/compare?${params.toString()}`));
+  }
+
+  async exportEvaluation(id: string, format: "json" | "md"): Promise<ExportedFile> {
+    const res = await this.fetchOk(`/v1/evaluations/${encodeURIComponent(id)}/export?format=${format}`);
+    if (format === "json") {
+      return { filename: `evaluation-${id}.json`, mime: "application/json", content: JSON.stringify(await res.json(), null, 2) };
+    }
+    const disposition = res.headers.get("Content-Disposition") ?? "";
+    const named = /filename="([^"\\/]+)"/.exec(disposition)?.[1];
+    return { filename: named ?? `evaluation-${id}.md`, mime: "text/markdown", content: await res.text() };
   }
 
   async createExperiment(req: ExperimentRequest): Promise<Experiment> {
