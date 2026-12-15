@@ -3,6 +3,7 @@ import { useApi } from "../../application/api-context";
 import { useCreateExperiment, useDeleteExperiment, useExperimentResults, useExperimentRun, useExperiments } from "../../application/experiment-queries";
 import { useModelStatus } from "../../application/queries";
 import { ApiError } from "../../domain/api-error";
+import { capabilityReason } from "../../domain/engine";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ErrorAlert, toFailure } from "../components/ErrorAlert";
 import { ExperimentResultsView } from "../components/ExperimentResultsView";
@@ -29,7 +30,12 @@ export function ExperimentsPage() {
   const items = list.data?.items ?? [];
   const current = items.find((e) => e.experimentId === selected) ?? null;
   const modelLoaded = status.data?.loaded === true;
-  const runReason = demo ? DEMO_REASON : !modelLoaded ? "Load the model first (see the Model registry page); experiments need a loaded model." : null;
+  const engine = status.data?.engine ?? null;
+  const runReason = demo
+    ? DEMO_REASON
+    : !modelLoaded
+      ? "Load the model first (see the Model registry page); experiments need a loaded model."
+      : (capabilityReason(engine, "token_timings") ?? (current?.kind === "context_sweep" ? capabilityReason(engine, "kv_cache_estimate") : null));
 
   return (
     <div className="grid grid-cols-1 gap-8">

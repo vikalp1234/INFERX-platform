@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { InferxApi } from "../application/ports/inferx-api";
+import type { EngineInfo } from "../domain/engine";
 import type { ModelStatus } from "../domain/model";
 
 export const READY: ModelStatus = {
@@ -10,6 +11,15 @@ export const READY: ModelStatus = {
   controlEnabled: true,
   engine: null,
 };
+
+/** An engine that declares fewer capabilities (a test fixture, not a real engine). */
+export const REDUCED_ENGINE: EngineInfo = {
+  name: "reduced",
+  version: "0",
+  capabilities: { streaming: true, cancellation: false, seed: false, top_k: false, top_p: true, repetition_penalty: false, token_timings: true, kv_cache_estimate: true, batching: false, quantization: false },
+};
+export const engineWith = (flags: Partial<EngineInfo["capabilities"]>, name = "reduced"): EngineInfo => ({ ...REDUCED_ENGINE, name, capabilities: { ...REDUCED_ENGINE.capabilities, ...flags } });
+export const statusWith = (engine: EngineInfo | null): ModelStatus => ({ ...READY, engine });
 
 export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {
   return {

@@ -1,5 +1,6 @@
 import { useApi } from "../../application/api-context";
 import { useModelStatus } from "../../application/queries";
+import { CAPABILITY_NAMES, type EngineInfo } from "../../domain/engine";
 import { APPROVED_MODEL } from "../../domain/model-catalog";
 import { LifecycleControls } from "../components/LifecycleControls";
 import { StateBadge } from "../components/StateBadge";
@@ -15,6 +16,48 @@ function RevisionCheck({ revision }: { revision: string }) {
     <p role="alert" className="mt-2 rounded px-3 py-2 text-sm" style={{ background: "var(--warn-bg)", color: "var(--warn-fg)" }}>
       The running revision does not match the approved pin. Running: <code className="break-all">{revision}</code>
     </p>
+  );
+}
+
+function EngineSection({ engine }: { engine: EngineInfo | null }) {
+  return (
+    <section aria-labelledby="engine-heading" className="mt-6 rounded border p-4" style={{ borderColor: "var(--border)" }}>
+      <h2 id="engine-heading" className="text-lg font-semibold">
+        Engine
+      </h2>
+      {engine === null ? (
+        <p className="mt-2">Engine not reported by this server.</p>
+      ) : (
+        <>
+          <p className="mt-2">
+            <span className="font-semibold">{engine.name}</span> <span className="text-sm">version {engine.version}</span>
+          </p>
+          <table className="mt-2 text-sm">
+            <caption className="sr-only">Capabilities declared by the {engine.name} engine</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="pr-6 text-left">
+                  Capability
+                </th>
+                <th scope="col" className="text-left">
+                  Status
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {CAPABILITY_NAMES.map((name) => (
+                <tr key={name}>
+                  <th scope="row" className="pr-6 text-left font-normal">
+                    {name}
+                  </th>
+                  <td>{engine.capabilities[name] ? "Supported" : "Not supported"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -80,6 +123,7 @@ export function RegistryPage() {
           </>
         )}
       </section>
+      {status.isSuccess && <EngineSection engine={status.data.engine} />}
     </>
   );
 }
