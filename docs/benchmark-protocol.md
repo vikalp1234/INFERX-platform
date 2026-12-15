@@ -103,3 +103,7 @@ Single process, sequential runs on one machine; resource capture is process and 
 ## Dependencies
 
 Resource reads use [psutil](https://github.com/giampaolo/psutil) (BSD-3-Clause), imported only by `backend/app/infrastructure/runtime/psutil_resource_probe.py` and `system_environment_probe.py`.
+
+## v2.1.0 note: engine identity
+
+The environment snapshot of new records gains `engine` and `engine_version` (for example `transformers` and its installed version). The protocol version is unchanged (`inferx-bench-2`): timing boundaries and statistics are the same. Comparing two benchmarks from different engines adds the warning "engine differs between the two benchmarks" (in addition to "environment differs"); records from before v2.1.0 lack the keys and never trigger it. Each engine's timing boundaries are documented with its adapter; an engine that cannot provide per-token timings is rejected for benchmarks (`unsupported_capability`) rather than measured differently.

@@ -88,3 +88,9 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **Text-only rendering.** Experiment names, questions, warnings and labels are rendered as text; tests feed `<img onerror>` payloads and very long strings through the form, list and results view.
 - **Reports are downloads, not pages.** Markdown and HTML reports are produced by the backend (every dynamic string escaped; HTML has no script or external resource, `nosniff`, and a CSP of `default-src 'none'`) and saved through a short-lived Blob URL; the app never renders them.
 - **Still no authentication.** Anyone who can reach the API can create, run, cancel and delete experiments, and a run holds the single model slot. Keep it on loopback or a trusted network.
+
+### 14. Engine capabilities (v2.1.0)
+
+- **The engine is configuration, not input.** `INFERX_ENGINE` is read at startup from the environment; no request can choose or change the engine, and an unknown value stops startup.
+- **`unsupported_capability` never echoes input.** The message lists only the names of the controls (for example `top_k, seed`), never prompt text or values; the check runs before the request queue and before any state or storage change, so a rejected request cannot hold a slot or leave a record.
+- **Capabilities are declared, not discovered from model files.** A new adapter must pass the shared contract suite; an adapter that claims a capability it does not honour is a defect caught by that suite, not a feature flag.
