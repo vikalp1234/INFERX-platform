@@ -53,6 +53,7 @@ export function ExperimentResultsView({ results, demo, canDelete, deleteReason, 
         {run.status !== "completed" ? (
           <p role="status" className="m-0 font-medium">
             Run {run.status}: {run.pointsDone} of {run.pointsPlanned} points{run.errorCode ? ` (${run.errorCode})` : ""}. Points below are partial.
+            {run.errorCode === "interrupted" ? " The server restarted during this run." : ""}
           </p>
         ) : null}
         {warnings.length === 0 ? (

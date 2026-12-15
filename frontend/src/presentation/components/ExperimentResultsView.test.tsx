@@ -39,6 +39,13 @@ describe("ExperimentResultsView", () => {
     expect(order[0]).toBe("SECTIONWarnings and run status");
   });
 
+  it("explains an interrupted run as a server restart", () => {
+    const r = sweep();
+    r.run = { ...r.run, status: "failed", errorCode: "interrupted", pointsDone: 1 };
+    view(r);
+    expect(screen.getByText(/The server restarted during this run/)).toBeInTheDocument();
+  });
+
   it("says there are no warnings when the list is empty", () => {
     view({ ...repeat(), warnings: [] });
     expect(screen.getByText("No warnings.")).toBeInTheDocument();
