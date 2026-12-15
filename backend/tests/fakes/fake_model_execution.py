@@ -3,6 +3,7 @@ import time
 from collections.abc import Iterator
 
 from app.domain.exceptions import InferenceFailedError, ModelLoadError, ModelNotLoadedError
+from app.domain.inference.capabilities import EngineCapabilities
 from app.domain.inference.generation import (
     FinishReason,
     GenerationConfig,
@@ -73,6 +74,20 @@ class FakeModelExecution:
         if self.unload_gate is not None:
             self.unload_gate.wait(5)
         self._loaded = False
+
+    def capabilities(self) -> EngineCapabilities:
+        return EngineCapabilities(
+            engine="fake",
+            engine_version="0",
+            streaming=True,
+            cancellation=True,
+            seed=True,
+            top_k=True,
+            top_p=True,
+            repetition_penalty=True,
+            token_timings=True,
+            kv_cache_estimate=True,
+        )
 
     def is_loaded(self) -> bool:
         return self._loaded
