@@ -3,11 +3,12 @@ import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkMetricKey, BenchmarkPage, BenchmarkRecord, ExportedFile } from "../../domain/benchmark";
 import { BENCHMARK_METRICS } from "../../domain/benchmark";
+import type { Experiment, ExperimentPage, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
 import type { SystemResources } from "../../domain/resources";
-import { DEMO_BENCHMARKS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, DEMO_SYSTEM_RESOURCES, demoOffsetsNs } from "./fixtures";
+import { DEMO_BENCHMARKS, DEMO_EXPERIMENTS, DEMO_EXPERIMENT_RESULTS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, DEMO_SYSTEM_RESOURCES, demoOffsetsNs } from "./fixtures";
 
 const STATUS: ModelStatus = {
   loaded: true,
@@ -19,6 +20,10 @@ const STATUS: ModelStatus = {
 
 const refused = () => new ApiError("demo_mode", "Model control is unavailable in demo mode.", 0);
 const benchmarkRefused = () => new ApiError("demo_mode", "Benchmarks cannot be run or deleted in demo mode.", 0);
+
+const experimentRefused = () => new ApiError("demo_mode", "Experiments cannot be created, run, deleted or downloaded in demo mode.", 0);
+const unknownExperiment = () => new ApiError("experiment_not_found", "experiment not found", 404);
+const unknownRun = () => new ApiError("experiment_run_not_found", "experiment run not found", 404);
 
 function comparisonWarnings(a: BenchmarkRecord, b: BenchmarkRecord): string[] {
   const found: string[] = [];
@@ -178,5 +183,63 @@ export class DemoInferxApi implements InferxApi {
 
   getSystemResources(): Promise<SystemResources> {
     return Promise.resolve({ ...DEMO_SYSTEM_RESOURCES });
+  }
+
+  private resultsFor(experimentId: string): ExperimentResults {
+    const found = DEMO_EXPERIMENT_RESULTS.find((r) => r.experiment.experimentId === experimentId);
+    if (!found) throw unknownExperiment();
+    return found;
+  }
+
+  createExperiment(): Promise<Experiment> {
+    return Promise.reject(experimentRefused());
+  }
+
+  listExperiments(p: { limit: number; offset: number }): Promise<ExperimentPage> {
+    const newestFirst = [...DEMO_EXPERIMENTS].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return Promise.resolve({ items: newestFirst.slice(p.offset, p.offset + p.limit), total: newestFirst.length });
+  }
+
+  deleteExperiment(): Promise<void> {
+    return Promise.reject(experimentRefused());
+  }
+
+  startExperimentRun(): Promise<ExperimentRun> {
+    return Promise.reject(experimentRefused());
+  }
+
+  listExperimentRuns(experimentId: string): Promise<ExperimentRun[]> {
+    try {
+      return Promise.resolve([this.resultsFor(experimentId).run]);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  listActiveExperimentRuns(): Promise<ExperimentRun[]> {
+    return Promise.resolve([]);
+  }
+
+  getExperimentRun(runId: string): Promise<ExperimentRun> {
+    const found = DEMO_EXPERIMENT_RESULTS.find((r) => r.run.runId === runId);
+    return found ? Promise.resolve(found.run) : Promise.reject(unknownRun());
+  }
+
+  cancelExperimentRun(): Promise<ExperimentRun> {
+    return Promise.reject(experimentRefused());
+  }
+
+  getExperimentResults(experimentId: string, runId?: string): Promise<ExperimentResults> {
+    try {
+      const results = this.resultsFor(experimentId);
+      if (runId !== undefined && runId !== results.run.runId) throw unknownRun();
+      return Promise.resolve(results);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  exportExperimentReport(): Promise<ExportedFile> {
+    return Promise.reject(experimentRefused());
   }
 }
