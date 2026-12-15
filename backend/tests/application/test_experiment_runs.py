@@ -7,6 +7,7 @@ import pytest
 
 from app.application.dto.limits import InputLimits
 from app.application.services.benchmark_jobs import BenchmarkJobs
+from app.application.services.capability_guard import CapabilityGuard
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.model_lifecycle import ModelLifecycleService
@@ -61,7 +62,7 @@ class SpyRunner:
 
 
 class Env:
-    def __init__(self, execution=None, load=True, max_prompt_chars=2000):
+    def __init__(self, execution=None, load=True, max_prompt_chars=2000, guarded=False):
         self.execution = execution or FakeModelExecution()
         self.lifecycle = ModelLifecycleService(self.execution, SPEC)
         if load:
@@ -71,10 +72,11 @@ class Env:
         self.experiments = InMemoryExperimentRepository()
         self.slot = ExclusiveJobSlot()
         limits = InputLimits(max_prompt_chars, 64)
+        guard = CapabilityGuard(self.execution) if guarded else None
         real = RunBenchmark(
             self.execution, limits, self.gate, self.lifecycle, self.benchmarks,
             FakeEnvironmentProbe(), SPEC,
-            id_factory=iter(f"b{i}" for i in range(1000)).__next__,
+            id_factory=iter(f"b{i}" for i in range(1000)).__next__, guard=guard,
         )  # fmt: skip
         self.runner = SpyRunner(real)
         self.catalog = ExperimentCatalog(
@@ -85,6 +87,7 @@ class Env:
             self.catalog, self.experiments, self.runner, EstimateKvCache(self.execution),
             lambda text: self.execution.tokenize(text).count, limits, self.slot,
             clock=lambda: NOW, id_factory=iter(f"run{i}" for i in range(100)).__next__,
+            guard=guard,
         )  # fmt: skip
 
     def repeat(self, prompt=f"{MARKER} hello world", measured=3, **over):
@@ -400,3 +403,27 @@ def test_list_active_is_empty_when_idle_then_holds_the_running_run_only(env):
     while env.runs.list_active() and time.monotonic() < deadline:
         time.sleep(0.005)
     assert env.runs.list_active() == []
+
+
+def test_start_on_an_engine_without_token_timings_creates_no_run():
+    from app.domain.exceptions import UnsupportedCapabilityError
+    from tests.application.test_capability_enforcement import Flagged
+
+    env = Env(execution=Flagged(streaming=True), guarded=True)
+    experiment = env.repeat()
+    with pytest.raises(UnsupportedCapabilityError) as info:
+        env.runs.start(experiment.experiment_id, f"{MARKER} hello world")
+    assert info.value.names == ("token_timings",)
+    assert env.experiments.list_runs(experiment.experiment_id) == []
+
+
+def test_sweep_start_without_kv_estimate_creates_no_run():
+    from app.domain.exceptions import UnsupportedCapabilityError
+    from tests.application.test_capability_enforcement import Flagged
+
+    env = Env(execution=Flagged(token_timings=True), guarded=True)
+    experiment = env.sweep()
+    with pytest.raises(UnsupportedCapabilityError) as info:
+        env.runs.start(experiment.experiment_id, None)
+    assert info.value.names == ("kv_cache_estimate",)
+    assert env.experiments.list_runs(experiment.experiment_id) == []

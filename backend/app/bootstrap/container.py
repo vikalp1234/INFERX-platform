@@ -17,6 +17,7 @@ from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.resource_probe import ResourceProbePort
 from app.application.ports.outbound.run_repository import RunRepository
 from app.application.services.benchmark_jobs import BenchmarkJobs
+from app.application.services.capability_guard import CapabilityGuard
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.model_lifecycle import ModelLifecycleService
@@ -128,6 +129,7 @@ def build_container(
     )
     limits = settings.to_input_limits()
     gate = RequestGate(settings.to_gate_config())
+    guard = CapabilityGuard(execution)
     lifecycle = ModelLifecycleService(
         execution,
         settings.to_model_spec(),
@@ -145,6 +147,7 @@ def build_container(
         probe,
         settings.to_model_spec(),
         sampler=ResourceSampler(resource_probe, settings.resource_sample_interval_ms),
+        guard=guard,
     )
     slot = ExclusiveJobSlot()
     experiment_runs: ExperimentRuns  # assigned below; the catalog only needs its is_active
@@ -158,10 +161,11 @@ def build_container(
         experiment_catalog,
         experiment_repository,
         run_benchmark,
-        EstimateKvCache(execution),
+        EstimateKvCache(execution, guard),
         lambda text: execution.tokenize(text).count,
         limits,
         slot,
+        guard=guard,
     )
     return Container(
         settings=settings,
@@ -171,11 +175,11 @@ def build_container(
         unload_model=UnloadModel(lifecycle),
         model_control=ModelControl(lifecycle, settings.model_control_enabled),
         tokenize_prompt=TokenizePrompt(execution, limits),
-        generate_text=GenerateText(execution, limits, gate, lifecycle, recorder),
-        estimate_kv_cache=EstimateKvCache(execution),
+        generate_text=GenerateText(execution, limits, gate, lifecycle, recorder, guard),
+        estimate_kv_cache=EstimateKvCache(execution, guard),
         gate=gate,
         run_history=RunHistory(run_repository),
-        stream_generation=StreamGeneration(execution, limits, gate, lifecycle, recorder),
+        stream_generation=StreamGeneration(execution, limits, gate, lifecycle, recorder, guard),
         get_model_status=GetModelStatus(
             lifecycle, settings.to_model_spec(), settings.model_control_enabled
         ),

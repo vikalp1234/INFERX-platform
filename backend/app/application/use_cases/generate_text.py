@@ -4,6 +4,7 @@ from contextlib import AbstractContextManager, nullcontext
 from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.request_context import current_request_id
+from app.application.services.capability_guard import CapabilityGuard
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.services.run_recorder import RunRecorder
@@ -22,7 +23,9 @@ class GenerateText:
         gate: RequestGate | None = None,
         lifecycle: ModelLifecycleService | None = None,
         recorder: RunRecorder | None = None,
+        guard: CapabilityGuard | None = None,
     ) -> None:
+        self._guard = guard
         self._execution = execution
         self._limits = limits
         self._gate = gate
@@ -30,6 +33,8 @@ class GenerateText:
         self._recorder = recorder
 
     def execute(self, prompt: str, config: GenerationConfig) -> GenerationResult:
+        if self._guard is not None:
+            self._guard.check_config(config)
         validate_prompt(prompt, self._limits)
         if config.max_new_tokens > self._limits.max_new_tokens:
             raise InvalidGenerationConfigError(

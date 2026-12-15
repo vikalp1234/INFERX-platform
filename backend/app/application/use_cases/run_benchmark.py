@@ -19,6 +19,7 @@ from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.environment_probe import EnvironmentProbePort
 from app.application.ports.outbound.model_execution import ModelExecutionPort
+from app.application.services.capability_guard import CapabilityGuard
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.services.resource_sampler import ResourceSampler, SamplingWindow
@@ -71,7 +72,9 @@ class RunBenchmark:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         id_factory: Callable[[], str] = lambda: uuid.uuid4().hex,
         sampler: ResourceSampler | None = None,
+        guard: CapabilityGuard | None = None,
     ) -> None:
+        self._guard = guard
         self._execution = execution
         self._limits = limits
         self._gate = gate
@@ -95,6 +98,9 @@ class RunBenchmark:
         label: str | None,
     ) -> None:
         """Pre-flight checks only; never touches the model."""
+        if self._guard is not None:
+            self._guard.require("token_timings")
+            self._guard.check_config(config)
         validate_prompt(prompt, self._limits)
         if config.max_new_tokens > self._limits.max_new_tokens:
             raise InvalidGenerationConfigError(
