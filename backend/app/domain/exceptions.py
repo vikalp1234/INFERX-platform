@@ -135,3 +135,13 @@ class ExperimentRunningError(InferxError):
     """The experiment has an active run and cannot be changed or deleted."""
 
     code = "experiment_running"
+
+
+class UnsupportedCapabilityError(InferxError):
+    """The request needs something the configured engine does not support."""
+
+    code = "unsupported_capability"
+
+    def __init__(self, names: tuple[str, ...]) -> None:
+        self.names = names
+        super().__init__(f"this engine does not support: {', '.join(names)}")
