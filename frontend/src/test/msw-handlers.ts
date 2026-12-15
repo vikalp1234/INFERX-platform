@@ -8,6 +8,11 @@ export const modelBody = {
   model_id: "HuggingFaceTB/SmolLM2-360M-Instruct",
   revision: "a10cc1512eabd3dde888204e902eca88bddb4951",
   control_enabled: true,
+  engine: {
+    name: "transformers",
+    version: "5.0",
+    capabilities: { streaming: true, cancellation: true, seed: true, top_k: true, top_p: true, repetition_penalty: true, token_timings: true, kv_cache_estimate: true, batching: false, quantization: false },
+  },
 };
 
 export const runBody = {

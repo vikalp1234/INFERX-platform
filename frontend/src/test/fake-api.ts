@@ -8,6 +8,7 @@ export const READY: ModelStatus = {
   modelId: "test/model",
   revision: "rev-1",
   controlEnabled: true,
+  engine: null,
 };
 
 export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {

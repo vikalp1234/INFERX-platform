@@ -16,6 +16,12 @@ const STATUS: ModelStatus = {
   modelId: "demo/sample-model",
   revision: "demo",
   controlEnabled: false,
+  // A labelled demo engine, never a claim about a real one.
+  engine: {
+    name: "demo",
+    version: "0",
+    capabilities: { streaming: true, cancellation: true, seed: true, top_k: true, top_p: true, repetition_penalty: true, token_timings: true, kv_cache_estimate: true, batching: false, quantization: false },
+  },
 };
 
 const refused = () => new ApiError("demo_mode", "Model control is unavailable in demo mode.", 0);

@@ -13,6 +13,13 @@ describe("DemoInferxApi", () => {
     expect(status).toMatchObject({ loaded: true, state: "ready", controlEnabled: false });
   });
 
+  it("reports a fixed demo engine with the same capability names as a live one", async () => {
+    const engine = (await api.getModelStatus()).engine;
+    expect(engine?.name).toBe("demo");
+    expect(Object.keys(engine?.capabilities ?? {})).toEqual(["streaming", "cancellation", "seed", "top_k", "top_p", "repetition_penalty", "token_timings", "kv_cache_estimate", "batching", "quantization"]);
+    expect(engine?.capabilities.batching).toBe(false);
+  });
+
   it("marks every run and every metric as demo", async () => {
     const { items, total } = await api.listRuns({ limit: 100, offset: 0 });
     expect(total).toBe(12);
