@@ -145,3 +145,33 @@ class UnsupportedCapabilityError(InferxError):
     def __init__(self, names: tuple[str, ...]) -> None:
         self.names = names
         super().__init__(f"this engine does not support: {', '.join(names)}")
+
+
+class InvalidDatasetError(InferxError):
+    """The evaluation dataset is malformed or outside limits. Never echoes dataset content."""
+
+    code = "invalid_dataset"
+
+
+class InvalidEvaluationError(InferxError):
+    """The evaluation request (evaluator, sample or label) is invalid."""
+
+    code = "invalid_request"
+
+
+class EvaluationNotFoundError(InferxError):
+    """No stored evaluation with the given ID."""
+
+    code = "evaluation_not_found"
+
+
+class EvaluationJobNotFoundError(InferxError):
+    """No evaluation job with that ID (it may have been evicted)."""
+
+    code = "evaluation_job_not_found"
+
+
+class NotComparableError(InferxError):
+    """Two evaluations cannot be compared; the message is a fixed reason."""
+
+    code = "evaluations_not_comparable"
