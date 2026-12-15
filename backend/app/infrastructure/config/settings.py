@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.application.dto.evaluation_limits import EvaluationLimits
 from app.application.dto.limits import InputLimits
 from app.application.services.request_gate import GateConfig
 from app.domain.models.model_spec import ModelSpec
@@ -33,6 +34,8 @@ class Settings(BaseSettings):
     shutdown_grace_s: float = Field(default=10.0, ge=0)
     max_body_bytes: int = Field(default=65536, ge=1024)
     resource_sample_interval_ms: int = Field(default=200, ge=0, le=5000)
+    eval_max_items: int = Field(default=100, ge=1)
+    eval_max_dataset_bytes: int = Field(default=1_048_576, ge=1024)
 
     @field_validator("resource_sample_interval_ms")
     @classmethod
@@ -47,6 +50,13 @@ class Settings(BaseSettings):
     def to_input_limits(self) -> InputLimits:
         return InputLimits(
             max_prompt_chars=self.max_prompt_chars, max_new_tokens=self.max_new_tokens
+        )
+
+    def to_evaluation_limits(self) -> EvaluationLimits:
+        return EvaluationLimits(
+            max_items=self.eval_max_items,
+            max_dataset_bytes=self.eval_max_dataset_bytes,
+            max_item_chars=self.max_prompt_chars,
         )
 
     def to_gate_config(self) -> GateConfig:

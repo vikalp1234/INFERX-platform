@@ -13,12 +13,16 @@ from app.domain.exceptions import (
     BenchmarkJobNotFoundError,
     BenchmarkNotFoundError,
     ControlDisabledError,
+    EvaluationJobNotFoundError,
+    EvaluationNotFoundError,
     ExperimentNotFoundError,
     ExperimentRunningError,
     ExperimentRunNotFoundError,
     InferenceFailedError,
     InferxError,
     InvalidBenchmarkConfigError,
+    InvalidDatasetError,
+    InvalidEvaluationError,
     InvalidExperimentError,
     InvalidGenerationConfigError,
     InvalidPromptError,
@@ -28,6 +32,7 @@ from app.domain.exceptions import (
     ModelLoadTimeoutError,
     ModelNotLoadedError,
     ModelUnloadTimeoutError,
+    NotComparableError,
     OverloadedError,
     PersistenceUnavailableError,
     PromptHashMismatchError,
@@ -64,9 +69,18 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         InvalidPromptError
         | InvalidGenerationConfigError
         | InvalidBenchmarkConfigError
-        | InvalidExperimentError,
+        | InvalidExperimentError
+        | InvalidEvaluationError,
     ):
         return 422, "invalid_request", str(exc)
+    if isinstance(exc, InvalidDatasetError):
+        return 422, "invalid_dataset", str(exc)
+    if isinstance(exc, NotComparableError):
+        return 422, "evaluations_not_comparable", str(exc)
+    if isinstance(exc, EvaluationNotFoundError):
+        return 404, "evaluation_not_found", "evaluation not found"
+    if isinstance(exc, EvaluationJobNotFoundError):
+        return 404, "evaluation_job_not_found", "evaluation job not found"
     if isinstance(exc, UnsupportedCapabilityError):
         return 422, "unsupported_capability", str(exc)
     if isinstance(exc, PromptHashMismatchError):

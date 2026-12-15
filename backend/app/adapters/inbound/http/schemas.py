@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.domain.inference.generation import GenerationConfig
 
@@ -338,3 +338,159 @@ class ExperimentResultsResponse(BaseModel):
     points: list[ExperimentPointResponse]
     warnings: list[str]
     percentile_method: str
+
+
+class EvaluationProvenanceRequest(_Request):
+    name: str
+    source: str
+    licence: str
+
+
+class EvaluationRequest(_Request):
+    """Start an evaluation: exactly one of ``dataset`` (JSON Lines text) or ``sample_dataset``."""
+
+    dataset: str | None = None
+    sample_dataset: str | None = None
+    provenance: EvaluationProvenanceRequest | None = None
+    evaluator: str
+    label: str | None = None
+    max_new_tokens: int = 64
+    temperature: float = 0.0
+    top_k: int | None = None
+    top_p: float | None = None
+    repetition_penalty: float = 1.0
+    seed: int | None = None
+
+    @model_validator(mode="after")
+    def _one_dataset_source(self) -> "EvaluationRequest":
+        if (self.dataset is None) == (self.sample_dataset is None):
+            raise ValueError("give exactly one of dataset or sample_dataset")
+        if self.dataset is not None and self.provenance is None:
+            raise ValueError("provenance is required with an uploaded dataset")
+        return self
+
+    def to_config(self) -> GenerationConfig:
+        return GenerationConfig(
+            max_new_tokens=self.max_new_tokens,
+            temperature=self.temperature,
+            top_k=self.top_k,
+            top_p=self.top_p,
+            repetition_penalty=self.repetition_penalty,
+            seed=self.seed,
+        )
+
+
+class EvaluationJobResponse(BaseModel):
+    job_id: str
+    status: str
+    created_at: datetime
+    label: str | None
+    completed_items: int
+    total_items: int
+    evaluation_id: str | None
+    error_code: str | None
+
+
+class EvaluationJobListResponse(BaseModel):
+    items: list[EvaluationJobResponse]
+
+
+class DatasetProvenanceResponse(BaseModel):
+    name: str
+    source: str
+    licence: str
+    sha256: str
+    item_count: int
+
+
+class EvaluationItemResponse(BaseModel):
+    index: int
+    status: str
+    score: float | None
+    failure_code: str | None
+    prompt_tokens: int | None
+    output_tokens: int | None
+    ttft_ms: float | None
+    total_ms: float | None
+    output_sha256: str | None
+
+
+class EvaluationSummaryResponse(BaseModel):
+    n_items: int
+    n_scored: int
+    n_failed: int
+    n_not_run: int
+    score_mean: float | None
+    pass_rate: float | None
+    ttft_ms: dict[str, PercentileResponse]
+    total_ms: dict[str, PercentileResponse]
+    ttft_ms_mean: float | None
+    total_ms_mean: float | None
+    complete: bool
+    percentile_method: str
+
+
+class EvaluationResponse(BaseModel):
+    evaluation_id: str
+    created_at: datetime
+    label: str | None
+    status: str
+    error_code: str | None
+    model_id: str
+    revision: str
+    evaluator_name: str
+    evaluator_version: str
+    dataset: DatasetProvenanceResponse
+    config: dict[str, Any]
+    items: list[EvaluationItemResponse]
+    summary: EvaluationSummaryResponse
+    environment: dict[str, str]
+    limitations: list[str]
+    protocol_version: str
+
+
+class EvaluationListResponse(BaseModel):
+    items: list[EvaluationResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class EvaluationMetricComparisonResponse(BaseModel):
+    metric: str
+    n_a: int
+    n_b: int
+    mean_a: float | None
+    mean_b: float | None
+    delta: float | None
+    delta_percent: float | None
+
+
+class EvaluationComparisonResponse(BaseModel):
+    a: str
+    b: str
+    metrics: list[EvaluationMetricComparisonResponse]
+    warnings: list[str]
+
+
+class EvaluatorResponse(BaseModel):
+    name: str
+    version: str
+    limitations: str
+
+
+class EvaluatorListResponse(BaseModel):
+    items: list[EvaluatorResponse]
+
+
+class SampleDatasetResponse(BaseModel):
+    id: str
+    name: str
+    item_count: int
+    sha256: str
+    source: str
+    licence: str
+
+
+class SampleDatasetListResponse(BaseModel):
+    items: list[SampleDatasetResponse]
