@@ -33,6 +33,16 @@ export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {
     compareBenchmarks: vi.fn(() => Promise.reject(new Error("compareBenchmarks not stubbed"))),
     deleteBenchmark: vi.fn(() => Promise.resolve()),
     exportBenchmark: vi.fn(() => Promise.resolve({ filename: "benchmark-x.json", mime: "application/json", content: "{}" })),
+    createExperiment: vi.fn(() => Promise.reject(new Error("createExperiment not stubbed"))),
+    listExperiments: vi.fn(() => Promise.resolve({ items: [], total: 0 })),
+    deleteExperiment: vi.fn(() => Promise.resolve()),
+    startExperimentRun: vi.fn(() => Promise.reject(new Error("startExperimentRun not stubbed"))),
+    listExperimentRuns: vi.fn(() => Promise.resolve([])),
+    listActiveExperimentRuns: vi.fn(() => Promise.resolve([])),
+    getExperimentRun: vi.fn(() => Promise.reject(new Error("getExperimentRun not stubbed"))),
+    cancelExperimentRun: vi.fn(() => Promise.reject(new Error("cancelExperimentRun not stubbed"))),
+    getExperimentResults: vi.fn(() => Promise.reject(new Error("getExperimentResults not stubbed"))),
+    exportExperimentReport: vi.fn(() => Promise.resolve({ filename: "experiment-x.md", mime: "text/markdown", content: "# r" })),
     getSystemResources: vi.fn(() =>
       Promise.resolve({
         takenAt: new Date("2026-12-14T09:30:00Z"),

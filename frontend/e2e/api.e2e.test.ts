@@ -488,3 +488,67 @@ describe("experiments (plain fetch, fake model)", () => {
     expect(gone.json().error.code).toBe("experiment_not_found");
   });
 });
+
+describe("experiments through the real adapter (fake model)", () => {
+  const TEXT = `${PROMPT_MARKER} adapter experiment`;
+  const req = (over: Record<string, unknown> = {}) => ({
+    name: "adapter-repeat", question: "Is it stable?", kind: "repeat" as const, prompt: TEXT as string | null,
+    sweepTargets: null as number[] | null, warmupRuns: 0, measuredRuns: 3, maxNewTokens: 3 as number | null, ...over,
+  });
+
+  async function until(runId: string) {
+    for (let i = 0; i < 200; i += 1) {
+      const run = await api.getExperimentRun(runId);
+      if (run.status !== "running") return run;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("run did not finish");
+  }
+
+  it("creates, runs, reads results and reports, lists active runs, and never returns the prompt", async () => {
+    await waitIdle();
+    await api.loadModel();
+    const created = await api.createExperiment(req());
+    expect(created).toMatchObject({ kind: "repeat", source: "live", promptChars: TEXT.length });
+    expect(created.promptSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect((await api.listExperiments({ limit: 50, offset: 0 })).items.map((e) => e.experimentId)).toContain(created.experimentId);
+
+    expect(await api.listActiveExperimentRuns()).toEqual([]);
+    await expectApiError(api.startExperimentRun(created.experimentId, `${PROMPT_MARKER} other text`), "prompt_hash_mismatch", 422);
+    expect(await api.listExperimentRuns(created.experimentId)).toHaveLength(0);
+
+    const started = await api.startExperimentRun(created.experimentId, TEXT);
+    expect(started.status).toBe("running");
+    expect((await api.listActiveExperimentRuns()).map((r) => r.runId)).toEqual([started.runId]);
+    const done = await until(started.runId);
+    expect(done).toMatchObject({ status: "completed", pointsDone: 1 });
+    expect(await api.listActiveExperimentRuns()).toEqual([]);
+
+    const results = await api.getExperimentResults(created.experimentId, started.runId);
+    expect(results.points).toHaveLength(1);
+    expect(results.points[0]?.benchmark.observations).toHaveLength(3);
+    expect(results.percentileMethod).toMatch(/type 7/);
+    const md = await api.exportExperimentReport(created.experimentId, "md");
+    const html = await api.exportExperimentReport(created.experimentId, "html", started.runId);
+    expect(md).toMatchObject({ filename: `experiment-${created.experimentId}.md`, mime: "text/markdown" });
+    expect(html.mime).toBe("text/html");
+    for (const text of [JSON.stringify(created), JSON.stringify(results), md.content, html.content]) expect(text).not.toContain(PROMPT_MARKER);
+  });
+
+  it("cancels a long sweep keeping a partial point, then deletes it", async () => {
+    await waitIdle();
+    const created = await api.createExperiment(req({ name: "adapter-sweep", kind: "context_sweep", prompt: null, sweepTargets: [16, 64], measuredRuns: 60, maxNewTokens: null }));
+    const started = await api.startExperimentRun(created.experimentId, null);
+    await expectApiError(api.startExperimentRun(created.experimentId, null), "overloaded", 429);
+    await expectApiError(api.deleteExperiment(created.experimentId), "experiment_running", 409);
+    await new Promise((r) => setTimeout(r, 400));
+    await api.cancelExperimentRun(started.runId);
+    expect((await until(started.runId)).status).toBe("cancelled");
+    const results = await api.getExperimentResults(created.experimentId);
+    expect(results.points[0]?.benchmark.status).toBe("cancelled");
+    expect(results.points[0]?.benchmark.observations.length).toBeLessThan(60);
+    await waitIdle();
+    await api.deleteExperiment(created.experimentId);
+    await expectApiError(api.getExperimentResults(created.experimentId), "experiment_not_found", 404);
+  });
+});

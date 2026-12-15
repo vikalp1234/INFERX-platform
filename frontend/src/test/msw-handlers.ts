@@ -127,3 +127,41 @@ export const okHandlers = [
   http.post(`${BASE}/v1/model/unload`, () => HttpResponse.json({ ...modelBody, loaded: false, state: "unloaded" })),
   http.get(`${BASE}/v1/runs`, () => HttpResponse.json({ items: [runBody], total: 1, limit: 10, offset: 0 })),
 ];
+
+export const experimentBody = {
+  experiment_id: "exp-1",
+  name: "sweep-1",
+  question: "Context cost?",
+  kind: "context_sweep",
+  created_at: "2026-12-15T10:00:00.5Z",
+  warmup_runs: 1,
+  measured_runs: 20,
+  config: { max_new_tokens: 16, temperature: 0 },
+  prompt_sha256: null,
+  prompt_chars: null,
+  sweep_targets: [16, 64],
+  sweep_filler: "synthetic filler recipe",
+  sweep_filler_version: "sweep-filler-1",
+};
+
+export const experimentRunBody = {
+  run_id: "run-1",
+  experiment_id: "exp-1",
+  created_at: "2026-12-15T10:01:00.25Z",
+  finished_at: null,
+  status: "running",
+  error_code: null,
+  points_planned: 2,
+  points_done: 1,
+};
+
+export const experimentResultsBody = {
+  experiment: experimentBody,
+  run: { ...experimentRunBody, status: "completed", finished_at: "2026-12-15T10:02:00Z", points_done: 2 },
+  points: [
+    { point_index: 0, label: "16 tokens", target_prompt_tokens: 16, early_stop_runs: 0, kv_cache_estimate: { bytes: 1572864, provenance: "derived" }, benchmark: benchmarkBody },
+    { point_index: 1, label: "64 tokens", target_prompt_tokens: 64, early_stop_runs: 2, kv_cache_estimate: null, benchmark: { ...benchmarkBody, benchmark_id: "bench-2" } },
+  ],
+  warnings: ["2 of 20 runs stopped early at point 64 tokens"],
+  percentile_method: "linear interpolation between order statistics (type 7)",
+};

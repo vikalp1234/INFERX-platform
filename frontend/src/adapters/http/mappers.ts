@@ -13,6 +13,7 @@ import {
   type PercentileResult,
   type ResourceSummary,
 } from "../../domain/benchmark";
+import type { Experiment, ExperimentPage, ExperimentPoint, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { SystemResources } from "../../domain/resources";
 import type { GenerationMetrics } from "../../domain/generation";
 import type { RunDetail, RunKind, RunPage, RunStatus, RunSummary } from "../../domain/run";
@@ -286,4 +287,80 @@ export function toJobList(data: unknown): BenchmarkJob[] {
   const d = asRecord(data, "job list");
   if (!Array.isArray(d["items"])) throw bad("job list");
   return d["items"].map(toJob);
+}
+
+const RUN_STATUSES = ["running", "completed", "failed", "cancelled"] as const;
+const intOr0 = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+export function toExperiment(data: unknown): Experiment {
+  const d = asRecord(data, "experiment");
+  const targets = d["sweep_targets"];
+  return {
+    experimentId: str(d["experiment_id"], "experiment"),
+    name: str(d["name"], "experiment"),
+    question: str(d["question"], "experiment"),
+    kind: d["kind"] === "context_sweep" ? "context_sweep" : "repeat",
+    createdAt: new Date(str(d["created_at"], "experiment")),
+    warmupRuns: intOr0(d["warmup_runs"]),
+    measuredRuns: intOr0(d["measured_runs"]),
+    config: { ...rec(d["config"]) },
+    promptSha256: strOrNull(d["prompt_sha256"]),
+    promptChars: numOrNull(d["prompt_chars"]),
+    sweepTargets: Array.isArray(targets) ? targets.filter((x): x is number => typeof x === "number") : null,
+    sweepFillerVersion: strOrNull(d["sweep_filler_version"]),
+    source: "live",
+  };
+}
+
+export function toExperimentPage(data: unknown): ExperimentPage {
+  const d = asRecord(data, "experiment list");
+  if (!Array.isArray(d["items"]) || typeof d["total"] !== "number") throw bad("experiment list");
+  return { items: d["items"].map(toExperiment), total: d["total"] };
+}
+
+export function toExperimentRun(data: unknown): ExperimentRun {
+  const d = asRecord(data, "experiment run");
+  const finished = strOrNull(d["finished_at"]);
+  return {
+    runId: str(d["run_id"], "experiment run"),
+    experimentId: str(d["experiment_id"], "experiment run"),
+    createdAt: new Date(str(d["created_at"], "experiment run")),
+    finishedAt: finished === null ? null : new Date(finished),
+    status: RUN_STATUSES.find((s) => s === d["status"]) ?? "unknown",
+    errorCode: strOrNull(d["error_code"]),
+    pointsPlanned: intOr0(d["points_planned"]),
+    pointsDone: intOr0(d["points_done"]),
+  };
+}
+
+export function toExperimentRunList(data: unknown): ExperimentRun[] {
+  const d = asRecord(data, "experiment run list");
+  if (!Array.isArray(d["items"])) throw bad("experiment run list");
+  return d["items"].map(toExperimentRun);
+}
+
+function toPoint(data: unknown): ExperimentPoint {
+  const d = asRecord(data, "experiment point");
+  const kv = d["kv_cache_estimate"];
+  const kvRec = typeof kv === "object" && kv !== null && !Array.isArray(kv) ? (kv as Json) : null;
+  return {
+    pointIndex: intOr0(d["point_index"]),
+    label: str(d["label"], "experiment point"),
+    targetPromptTokens: numOrNull(d["target_prompt_tokens"]),
+    earlyStopRuns: intOr0(d["early_stop_runs"]),
+    kvCacheEstimateBytes: kvRec !== null && kvRec["provenance"] === "derived" ? numOrNull(kvRec["bytes"]) : null,
+    benchmark: toBenchmark(d["benchmark"]),
+  };
+}
+
+export function toExperimentResults(data: unknown): ExperimentResults {
+  const d = asRecord(data, "experiment results");
+  if (!Array.isArray(d["points"])) throw bad("experiment results");
+  return {
+    experiment: toExperiment(d["experiment"]),
+    run: toExperimentRun(d["run"]),
+    points: d["points"].map(toPoint),
+    warnings: Array.isArray(d["warnings"]) ? d["warnings"].filter((x): x is string => typeof x === "string") : [],
+    percentileMethod: typeof d["percentile_method"] === "string" ? d["percentile_method"] : "",
+  };
 }

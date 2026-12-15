@@ -1,4 +1,5 @@
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { Experiment, ExperimentPage, ExperimentRequest, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { ModelStatus } from "../../domain/model";
 import type { SystemResources } from "../../domain/resources";
@@ -30,6 +31,20 @@ export interface InferxApi {
   compareBenchmarks(a: string, b: string): Promise<BenchmarkComparison>;
   deleteBenchmark(id: string): Promise<void>;
   exportBenchmark(id: string, format: "csv" | "json"): Promise<ExportedFile>;
+  createExperiment(req: ExperimentRequest): Promise<Experiment>;
+  listExperiments(p: { limit: number; offset: number }): Promise<ExperimentPage>;
+  deleteExperiment(id: string): Promise<void>;
+  /** Starts a background run (one at a time). `prompt` is required for repeat experiments and
+   * is verified against the stored hash; it is never kept by the client. */
+  startExperimentRun(experimentId: string, prompt: string | null): Promise<ExperimentRun>;
+  listExperimentRuns(experimentId: string): Promise<ExperimentRun[]>;
+  /** The run executing now, if any, so a reloaded page can re-adopt it. */
+  listActiveExperimentRuns(): Promise<ExperimentRun[]>;
+  getExperimentRun(runId: string): Promise<ExperimentRun>;
+  /** Cooperative: takes effect after the current generation finishes. */
+  cancelExperimentRun(runId: string): Promise<ExperimentRun>;
+  getExperimentResults(experimentId: string, runId?: string): Promise<ExperimentResults>;
+  exportExperimentReport(experimentId: string, format: "md" | "html", runId?: string): Promise<ExportedFile>;
   /** Point-in-time machine snapshot. Fetched on demand, never polled. */
   getSystemResources(): Promise<SystemResources>;
 }

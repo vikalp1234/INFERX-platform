@@ -6,6 +6,7 @@
 import type { Metric } from "../../domain/provenance";
 import { PERCENTILE_METHOD, outlierCount, percentileResults } from "../../domain/statistics";
 import type { BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary, ResourceSummary } from "../../domain/benchmark";
+import type { Experiment, ExperimentResults } from "../../domain/experiment";
 import type { SystemResources } from "../../domain/resources";
 import type { RunSummary } from "../../domain/run";
 
@@ -183,3 +184,108 @@ export const DEMO_BENCHMARKS: BenchmarkRecord[] = [
 ];
 
 export const DEMO_STREAM_TEXT = "Synthetic sample text for illustration.";
+
+/** Invented model architecture for the demo KV figure: 2 x layers(24) x kv_heads(4) x head_dim(64) x 4 bytes. */
+export const DEMO_KV_BYTES_PER_TOKEN = 2 * 24 * 4 * 64 * 4;
+
+const SWEEP_TARGETS = [16, 64, 128, 256, 512];
+
+/** Deterministic observations for one sweep point: latency grows with the prompt length. */
+function sweepObservations(target: number, early: number): BenchmarkObservation[] {
+  let seed = 777 + target;
+  const next = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  return Array.from({ length: 20 }, (_, i) => obs(i, 55 + target * 0.9 + next() * 6, 24 + next() * 2, i < early ? 9 : 16));
+}
+
+const SWEEP_EXPERIMENT: Experiment = {
+  experimentId: "demo-exp-sweep",
+  name: "demo-context-sweep",
+  question: "How does time to first token grow with prompt length? (invented demo data)",
+  kind: "context_sweep",
+  createdAt: new Date(T0 + 30 * 3_600_000),
+  warmupRuns: 1,
+  measuredRuns: 20,
+  config: { max_new_tokens: 16, temperature: 0 },
+  promptSha256: null,
+  promptChars: null,
+  sweepTargets: SWEEP_TARGETS,
+  sweepFillerVersion: "sweep-filler-1",
+  source: "demo",
+};
+
+const REPEAT_EXPERIMENT: Experiment = {
+  experimentId: "demo-exp-repeat",
+  name: "demo-repeat",
+  question: "Is latency stable when one prompt is repeated 100 times? (invented demo data)",
+  kind: "repeat",
+  createdAt: new Date(T0 + 29 * 3_600_000),
+  warmupRuns: 1,
+  measuredRuns: 100,
+  config: { max_new_tokens: 16, temperature: 0 },
+  promptSha256: DEMO_PROMPT_HASH,
+  promptChars: 24,
+  sweepTargets: null,
+  sweepFillerVersion: null,
+  source: "demo",
+};
+
+const demoRun = (experimentId: string, runId: string, planned: number, hours: number) => ({
+  runId,
+  experimentId,
+  createdAt: new Date(T0 + hours * 3_600_000),
+  finishedAt: new Date(T0 + hours * 3_600_000 + 90_000),
+  status: "completed" as const,
+  errorCode: null,
+  pointsPlanned: planned,
+  pointsDone: planned,
+});
+
+const SWEEP_RUN = demoRun("demo-exp-sweep", "demo-run-sweep", SWEEP_TARGETS.length, 31);
+const REPEAT_RUN = demoRun("demo-exp-repeat", "demo-run-repeat", 1, 30);
+
+const EARLY_STOPS = 3;
+
+const SWEEP_RESULTS: ExperimentResults = {
+  experiment: SWEEP_EXPERIMENT,
+  run: SWEEP_RUN,
+  points: SWEEP_TARGETS.map((target, i) => {
+    const early = target === 256 ? EARLY_STOPS : 0;
+    return {
+      pointIndex: i,
+      label: `${target} tokens`,
+      targetPromptTokens: target,
+      earlyStopRuns: early,
+      kvCacheEstimateBytes: DEMO_KV_BYTES_PER_TOKEN * target,
+      benchmark: bench(`demo-sweep-point-${i}`, 31, sweepObservations(target, early), {
+        label: `${target} tokens`,
+        promptTokens: target,
+        measuredRuns: 20,
+      }),
+    };
+  }),
+  warnings: [`DEMO DATA: ${EARLY_STOPS} of 20 runs at the 256 tokens point stopped before max_new_tokens (invented example of a warning).`],
+  percentileMethod: PERCENTILE_METHOD,
+};
+
+const REPEAT_RESULTS: ExperimentResults = {
+  experiment: REPEAT_EXPERIMENT,
+  run: REPEAT_RUN,
+  points: [
+    {
+      pointIndex: 0,
+      label: "repeat",
+      targetPromptTokens: null,
+      earlyStopRuns: 0,
+      kvCacheEstimateBytes: null,
+      benchmark: bench("demo-repeat-point-0", 30, syntheticObservations(100), { label: "repeat", measuredRuns: 100 }),
+    },
+  ],
+  warnings: [],
+  percentileMethod: PERCENTILE_METHOD,
+};
+
+export const DEMO_EXPERIMENTS: Experiment[] = [REPEAT_EXPERIMENT, SWEEP_EXPERIMENT];
+export const DEMO_EXPERIMENT_RESULTS: ExperimentResults[] = [REPEAT_RESULTS, SWEEP_RESULTS];

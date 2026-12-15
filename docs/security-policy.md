@@ -81,3 +81,10 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **Text-only rendering.** Streamed tokens, token pieces, error messages and benchmark labels are rendered as text (`white-space: pre-wrap` for output); tests feed `<img onerror>` payloads through every surface. Model output is never interpreted as Markdown or HTML.
 - **Token pieces** returned by `/v1/tokenize` are the caller's own text echoed back; they are not logged or stored.
 - **Benchmarks** run on the server and cannot be cancelled; the API still has no authentication, so a user who can reach it can start one. Keep it on loopback or a trusted network.
+
+### 13. Experiments UI (v2.0.0 Plan D)
+
+- **No prompt kept by the UI.** A repeat experiment's prompt is read once at submit and sent; the form and the run panel clear the field immediately, and the text is never placed in React Query keys or cache, storage, URLs, logs or error messages (tests inspect the cache keys and the rejected error). A wrong prompt on rerun shows a fixed message and nothing about the input. The backend stores a SHA-256 and the length only (a database, WAL and log byte scan found neither prompt used in the real-model run).
+- **Text-only rendering.** Experiment names, questions, warnings and labels are rendered as text; tests feed `<img onerror>` payloads and very long strings through the form, list and results view.
+- **Reports are downloads, not pages.** Markdown and HTML reports are produced by the backend (every dynamic string escaped; HTML has no script or external resource, `nosniff`, and a CSP of `default-src 'none'`) and saved through a short-lived Blob URL; the app never renders them.
+- **Still no authentication.** Anyone who can reach the API can create, run, cancel and delete experiments, and a run holds the single model slot. Keep it on loopback or a trusted network.

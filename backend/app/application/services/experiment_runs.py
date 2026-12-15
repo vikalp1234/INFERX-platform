@@ -133,6 +133,14 @@ class ExperimentRuns:
         self._catalog.get(experiment_id)
         return self._experiments.list_runs(experiment_id)
 
+    def list_active(self) -> list[ExperimentRun]:
+        """Runs executing in this process, newest first (at most one in practice)."""
+        with self._lock:
+            ids = list(self._active)
+        rows = [self._experiments.get_run(i) for i in ids]
+        found = [r for r in rows if r is not None]
+        return sorted(found, key=lambda r: r.created_at, reverse=True)
+
     def cancel(self, run_id: str) -> ExperimentRun:
         run = self.get(run_id)
         with self._lock:

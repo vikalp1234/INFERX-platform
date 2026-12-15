@@ -123,6 +123,13 @@ def list_runs(experiment_id: str, deps: Deps) -> ExperimentRunListResponse:
     )
 
 
+@experiments_router.get("/experiment-runs", response_model=ExperimentRunListResponse)
+def list_active_runs(
+    status: Annotated[Literal["running"], Query()], deps: Deps
+) -> ExperimentRunListResponse:
+    return ExperimentRunListResponse(items=[_run(r) for r in deps.experiment_runs.list_active()])
+
+
 @experiments_router.get("/experiment-runs/{run_id}", response_model=ExperimentRunResponse)
 def get_run(run_id: str, deps: Deps) -> ExperimentRunResponse:
     return _run(deps.experiment_runs.get(run_id))

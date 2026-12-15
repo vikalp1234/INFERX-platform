@@ -111,7 +111,8 @@ export function useBenchmarkJob(onFinished?: (job: BenchmarkJob) => void) {
   }, [terminal, job, client]);
 
   const start = (req: BenchmarkRequest) => {
-    if (starting.current || busy.current || active || pending) return;
+    // After a 404 the cached data still says `running`; `gone` must win or Run would stay dead.
+    if (starting.current || busy.current || (active && !gone) || pending) return;
     starting.current = true;
     busy.current = true;
     setError(null);
