@@ -384,3 +384,19 @@ def test_a_failing_run_row_write_releases_the_slot_and_leaves_nothing_active(env
     with pytest.raises(RuntimeError):
         env.runs.start(e.experiment_id, f"{MARKER} hello world")
     assert env.slot.held is False and env.runs.is_active(e.experiment_id) is False
+
+
+def test_list_active_is_empty_when_idle_then_holds_the_running_run_only(env):
+    assert env.runs.list_active() == []
+    e = env.repeat()
+    entered, release = threading.Event(), threading.Event()
+    env.runner.before = lambda i: (entered.set(), release.wait(5))
+    run = env.runs.start(e.experiment_id, f"{MARKER} hello world")
+    assert entered.wait(5)
+    assert [r.run_id for r in env.runs.list_active()] == [run.run_id]
+    release.set()
+    env.wait(run.run_id)
+    deadline = time.monotonic() + 5
+    while env.runs.list_active() and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert env.runs.list_active() == []

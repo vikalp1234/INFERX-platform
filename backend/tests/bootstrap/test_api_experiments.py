@@ -330,3 +330,20 @@ def test_no_prompt_text_in_logs_across_a_full_flow(caplog):
         wait_run(client, run["run_id"])
         client.get(f"/v1/experiments/{eid}/report", params={"format": "html"})
     assert MARKER not in caplog.text
+
+
+def test_active_runs_listing_requires_status_running_and_does_not_shadow_run_lookup():
+    client, *_ = make(FakeModelExecution(generate_delay_s=0.05))
+    assert client.get("/v1/experiment-runs?status=running").json() == {"items": []}
+    exp = create(client, {**REPEAT, "measured_runs": 6})
+    started = client.post(
+        f"/v1/experiments/{exp['experiment_id']}/runs", json={"prompt": PROMPT}
+    ).json()
+    active = client.get("/v1/experiment-runs?status=running").json()["items"]
+    assert [r["run_id"] for r in active] == [started["run_id"]]
+    assert active[0]["status"] == "running"
+    assert set(active[0]) == set(client.get(f"/v1/experiment-runs/{started['run_id']}").json())
+    wait_run(client, started["run_id"])
+    assert client.get("/v1/experiment-runs?status=running").json() == {"items": []}
+    for url in ("/v1/experiment-runs?status=completed", "/v1/experiment-runs"):
+        assert_error(client.get(url), 422, "invalid_request")
