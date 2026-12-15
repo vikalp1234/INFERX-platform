@@ -552,3 +552,69 @@ describe("experiments through the real adapter (fake model)", () => {
     await expectApiError(api.getExperimentResults(created.experimentId), "experiment_not_found", 404);
   });
 });
+
+describe("evaluations through the real adapter (fake model)", () => {
+  const evalReq = (over: Record<string, unknown> = {}) => ({
+    dataset: null as string | null,
+    sampleDataset: "sample-arithmetic-v1" as string | null,
+    provenance: null as { name: string; source: string; licence: string } | null,
+    evaluator: "contains",
+    label: "e2e-eval",
+    maxNewTokens: 3,
+    temperature: 0,
+    topK: null,
+    topP: null,
+    repetitionPenalty: 1,
+    seed: null,
+    ...over,
+  });
+
+  async function finish(jobId: string) {
+    for (let i = 0; i < 400; i += 1) {
+      const job = await api.getEvaluationJob(jobId);
+      if (job.status !== "queued" && job.status !== "running") return job;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("evaluation did not finish");
+  }
+
+  it("runs the sample dataset, stores scores only and exports no text", async () => {
+    await waitIdle();
+    expect((await api.listEvaluators()).map((e) => e.name)).toEqual(["exact_match", "contains", "token_f1"]);
+    expect((await api.listSampleDatasets())[0]).toMatchObject({ id: "sample-arithmetic-v1", itemCount: 20 });
+    const started = await api.startEvaluationJob(evalReq());
+    const job = await finish(started.jobId);
+    expect(job.status).toBe("completed");
+    const record = await api.getEvaluation(job.evaluationId as string);
+    expect(record.items).toHaveLength(20);
+    expect(typeof record.summary.scoreMean).toBe("number");
+    expect(record.summary.complete).toBe(true);
+    const json = await api.exportEvaluation(record.evaluationId, "json");
+    const parsed = JSON.stringify(JSON.parse(json.content), (k, v: unknown) => (["prompt", "reference", "text", "output"].includes(k) ? (() => { throw new Error(`text key ${k}`); })() : v));
+    expect(parsed).toContain(record.evaluationId);
+    expect((await api.exportEvaluation(record.evaluationId, "md")).content).toContain("Evaluation");
+  });
+
+  it("compares two completed evaluations and rejects a third start while one runs", async () => {
+    await waitIdle();
+    const first = (await finish((await api.startEvaluationJob(evalReq({ label: "e2e-a" }))).jobId)).evaluationId as string;
+    const second = await api.startEvaluationJob(evalReq({ label: "e2e-b" }));
+    await expectApiError(api.startEvaluationJob(evalReq()), "overloaded", 429);
+    const secondId = (await finish(second.jobId)).evaluationId as string;
+    const cmp = await api.compareEvaluations(first, secondId);
+    expect(cmp.metrics.map((m) => m.metric)).toContain("score");
+    await expectApiError(api.getEvaluation("does-not-exist"), "evaluation_not_found", 404);
+    await expectApiError(api.getEvaluationJob("nope"), "evaluation_job_not_found", 404);
+  });
+
+  it("rejects a malformed dataset with invalid_dataset and never echoes its text", async () => {
+    await waitIdle();
+    const marker = "e2e-dataset-marker-do-not-echo";
+    const err = await expectApiError(
+      api.startEvaluationJob(evalReq({ sampleDataset: null, dataset: `{"prompt":"${marker}"}\n`, provenance: { name: "n", source: "s", licence: "l" } })),
+      "invalid_dataset",
+      422,
+    );
+    expect(err.message).not.toContain(marker);
+  });
+});

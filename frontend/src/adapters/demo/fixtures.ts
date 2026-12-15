@@ -6,6 +6,7 @@
 import type { Metric } from "../../domain/provenance";
 import { PERCENTILE_METHOD, outlierCount, percentileResults } from "../../domain/statistics";
 import type { BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary, ResourceSummary } from "../../domain/benchmark";
+import type { EvaluationItem, EvaluationRecord, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
 import type { Experiment, ExperimentResults } from "../../domain/experiment";
 import type { SystemResources } from "../../domain/resources";
 import type { RunSummary } from "../../domain/run";
@@ -289,3 +290,66 @@ const REPEAT_RESULTS: ExperimentResults = {
 
 export const DEMO_EXPERIMENTS: Experiment[] = [REPEAT_EXPERIMENT, SWEEP_EXPERIMENT];
 export const DEMO_EXPERIMENT_RESULTS: ExperimentResults[] = [REPEAT_RESULTS, SWEEP_RESULTS];
+
+
+/** Invented evaluation history. The scores and latencies are made up for illustration. */
+const DEMO_DATASET = { name: "sample-arithmetic-v1", source: "bundled synthetic sample", licence: "project-authored; same licence as this repository", sha256: "d".repeat(64), itemCount: 20 };
+const DEMO_EVAL_PERCENTILES = (n: number) => ({
+  p50: { value: 60, n, requiredN: 5, reason: null },
+  p95: { value: n >= 20 ? 70 : null, n, requiredN: 20, reason: n >= 20 ? null : ("insufficient_samples" as const) },
+  p99: { value: null, n, requiredN: 100, reason: "insufficient_samples" as const },
+});
+
+function demoEvaluation(id: string, label: string, createdAt: string, passing: number, ttft: number): EvaluationRecord {
+  const items: EvaluationItem[] = Array.from({ length: 20 }, (_, index) => ({
+    index,
+    status: "scored",
+    score: index < passing ? 1 : 0,
+    failureCode: null,
+    promptTokens: 12,
+    outputTokens: 3,
+    ttftMs: ttft,
+    totalMs: ttft + 20,
+    outputSha256: null,
+  }));
+  return {
+    evaluationId: id,
+    createdAt: new Date(createdAt),
+    label,
+    status: "completed",
+    errorCode: null,
+    modelId: "demo/sample-model",
+    revision: "demo",
+    evaluatorName: "contains",
+    evaluatorVersion: "1",
+    dataset: DEMO_DATASET,
+    config: { max_new_tokens: 8, temperature: 0 },
+    items,
+    summary: {
+      nItems: 20,
+      nScored: 20,
+      nFailed: 0,
+      nNotRun: 0,
+      scoreMean: passing / 20,
+      passRate: passing / 20,
+      ttftMs: DEMO_EVAL_PERCENTILES(20),
+      totalMs: DEMO_EVAL_PERCENTILES(20),
+      ttftMsMean: ttft,
+      totalMsMean: ttft + 20,
+      complete: true,
+    },
+    environment: { source: "demo", engine: "demo" },
+    limitations: ["Synthetic demo data for illustration; not measurements."],
+    protocolVersion: "inferx-eval-1",
+  };
+}
+
+export const DEMO_EVALUATIONS: EvaluationRecord[] = [demoEvaluation("demo-eval-1", "demo-baseline", "2026-12-14T09:00:00Z", 17, 60), demoEvaluation("demo-eval-2", "demo-smaller", "2026-12-14T09:30:00Z", 15, 40)];
+
+export const DEMO_EVALUATORS: EvaluatorInfo[] = [
+  { name: "exact_match", version: "1", limitations: "Demo text: 1.0 only if the normalised output equals the reference." },
+  { name: "contains", version: "1", limitations: "Demo text: 1.0 if the normalised reference appears inside the normalised output." },
+  { name: "token_f1", version: "1", limitations: "Demo text: word-level F1 between output and reference." },
+];
+
+export const DEMO_SAMPLES: SampleDataset[] = [{ id: "sample-arithmetic-v1", name: "sample-arithmetic-v1", itemCount: 20, sha256: "d".repeat(64), source: "bundled synthetic sample", licence: "project-authored; same licence as this repository" }];

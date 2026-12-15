@@ -5,13 +5,18 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
+from app.application.dto.evaluation_limits import EvaluationLimits
 from app.application.services.benchmark_jobs import BenchmarkJobs
+from app.application.services.evaluation_jobs import EvaluationJobs
 from app.application.services.experiment_runs import ExperimentRuns
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
+from app.application.use_cases.compare_evaluations import CompareEvaluations
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
+from app.application.use_cases.evaluation_history import EvaluationHistory
 from app.application.use_cases.experiment_catalog import ExperimentCatalog
 from app.application.use_cases.export_benchmark import ExportBenchmark
+from app.application.use_cases.export_evaluation import ExportEvaluation
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_experiment_results import GetExperimentResults
 from app.application.use_cases.get_model_status import GetModelStatus
@@ -41,6 +46,11 @@ class ApiDependencies:
     experiment_catalog: ExperimentCatalog
     experiment_runs: ExperimentRuns
     get_experiment_results: GetExperimentResults
+    evaluation_jobs: EvaluationJobs
+    evaluation_history: EvaluationHistory
+    compare_evaluations: CompareEvaluations
+    export_evaluation: ExportEvaluation
+    evaluation_limits: EvaluationLimits
 
 
 def get_api_dependencies(request: Request) -> ApiDependencies:

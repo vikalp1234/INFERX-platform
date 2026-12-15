@@ -110,3 +110,17 @@ def test_engine_defaults_to_transformers_and_reads_the_environment(monkeypatch):
     assert Settings(_env_file=None).engine == "transformers"
     monkeypatch.setenv("INFERX_ENGINE", "other")
     assert Settings(_env_file=None).engine == "other"
+
+
+def test_evaluation_limit_defaults_and_bounds():
+    s = Settings(_env_file=None)
+    assert (s.eval_max_items, s.eval_max_dataset_bytes) == (100, 1_048_576)
+    limits = s.to_evaluation_limits()
+    assert (limits.max_items, limits.max_dataset_bytes, limits.max_item_chars) == (
+        100,
+        1_048_576,
+        s.max_prompt_chars,
+    )
+    for kwargs in ({"eval_max_items": 0}, {"eval_max_dataset_bytes": 10}):
+        with pytest.raises(ValueError):
+            Settings(_env_file=None, **kwargs)

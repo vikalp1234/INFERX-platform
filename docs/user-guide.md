@@ -38,6 +38,12 @@ INFERX v1.0.0 is a **learning and measurement tool for local or trusted use**. I
 
 The Model registry page has an **Engine** section: the engine's name and version and a table of what it supports ("Supported" / "Not supported"). When an engine does not support a control, that control is disabled on the Playground and Benchmark Lab with the reason "Not supported by the <name> engine.", and Run buttons are disabled when the engine lacks what they need. If the server does not report an engine (an older version), nothing is disabled and the page says "Engine not reported by this server." Demo mode shows a labelled demo engine.
 
+## Evaluation (v2.2.0)
+
+The **Evaluation** page scores the loaded model on a dataset. Choose the bundled arithmetic sample or paste your own JSON Lines (one object per line with `prompt` and `reference`) with its name, source and licence, pick an evaluator, and run. It runs in the background: progress shows item by item, Cancel stops before the next item, and reopening the page shows a job still running. Results show the mean score over scored items, how many failed, TTFT and total time, per-item rows and the dataset's SHA-256; JSON and Markdown downloads carry no text. Compare two evaluations of the same dataset and evaluator to see score and latency deltas.
+
+How to read a score: it is how this evaluator rated this model's outputs on these items with this configuration. `exact_match` and `contains` are strict or lenient string checks, `token_f1` counts shared words; none understands meaning, so a correct paraphrase can score 0. A "—" means no item was scored (every item failed), not a score of zero. The 20-item sample is for trying the page, not a quality claim. Your dataset is held in server memory for the run and never stored or logged; only scores, timings and output hashes are kept. Demo mode shows invented records and cannot run.
+
 ## Limits and honest caveats
 
 - Single process, one request at a time by default; extra requests wait briefly, then get "overloaded".

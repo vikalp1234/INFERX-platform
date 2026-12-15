@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../domain/api-error";
-import { BASE, benchmarkBody, comparisonBody, errorBody, jobBody, modelBody, runBody, tokenizeBody } from "../../test/msw-handlers";
+import { BASE, benchmarkBody, comparisonBody, errorBody, evaluationBody, evaluationComparisonBody, evaluationJobBody, jobBody, modelBody, runBody, tokenizeBody } from "../../test/msw-handlers";
 import { server } from "../../test/server";
 import { HttpInferxApi } from "./http-inferx-api";
 
@@ -349,5 +349,132 @@ describe("getSystemResources", () => {
   it("rejects a malformed body", async () => {
     server.use(http.get(`${BASE}/v1/system/resources`, () => HttpResponse.json({ nope: true })));
     await expect(api.getSystemResources()).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe("evaluations", () => {
+  const request = {
+    dataset: null,
+    sampleDataset: "sample-arithmetic-v1",
+    provenance: null,
+    evaluator: "contains",
+    label: "baseline",
+    maxNewTokens: 8,
+    temperature: 0,
+    topK: null,
+    topP: null,
+    repetitionPenalty: 1,
+    seed: null,
+  };
+
+  it("starts a job with a snake_case body and maps the job", async () => {
+    let body: unknown;
+    server.use(
+      http.post(`${BASE}/v1/evaluations/jobs`, async ({ request: r }) => {
+        body = await r.json();
+        return HttpResponse.json(evaluationJobBody, { status: 202 });
+      }),
+    );
+    const job = await api.startEvaluationJob(request);
+    expect(body).toEqual({
+      dataset: null,
+      sample_dataset: "sample-arithmetic-v1",
+      provenance: null,
+      evaluator: "contains",
+      label: "baseline",
+      max_new_tokens: 8,
+      temperature: 0,
+      top_k: null,
+      top_p: null,
+      repetition_penalty: 1,
+      seed: null,
+    });
+    expect(job).toMatchObject({ jobId: "ejob-1", status: "running", completedItems: 2, totalItems: 20, evaluationId: null });
+  });
+
+  it("sends an uploaded dataset with its provenance", async () => {
+    let body: Record<string, unknown> = {};
+    server.use(
+      http.post(`${BASE}/v1/evaluations/jobs`, async ({ request: r }) => {
+        body = (await r.json()) as Record<string, unknown>;
+        return HttpResponse.json(evaluationJobBody, { status: 202 });
+      }),
+    );
+    await api.startEvaluationJob({ ...request, sampleDataset: null, dataset: "x\n", provenance: { name: "n", source: "s", licence: "l" } });
+    expect(body["dataset"]).toBe("x\n");
+    expect(body["provenance"]).toEqual({ name: "n", source: "s", licence: "l" });
+  });
+
+  it("maps a record without any text and tolerates missing optional fields", async () => {
+    server.use(http.get(`${BASE}/v1/evaluations/ev-1`, () => HttpResponse.json(evaluationBody)));
+    const record = await api.getEvaluation("ev-1");
+    expect(record.items).toHaveLength(3);
+    expect(record.items[2]).toMatchObject({ status: "failed", score: null, failureCode: "inference_failed" });
+    expect(record.summary).toMatchObject({ nScored: 2, nFailed: 1, scoreMean: 0.5, complete: true });
+    expect(record.summary.ttftMs.p50).toMatchObject({ value: null, n: 2, reason: "insufficient_samples" });
+    expect(record.dataset).toMatchObject({ itemCount: 3, sha256: "a".repeat(64) });
+    const sparse = { ...evaluationBody, label: undefined, environment: undefined, limitations: undefined };
+    server.use(http.get(`${BASE}/v1/evaluations/ev-2`, () => HttpResponse.json(sparse)));
+    const lenient = await api.getEvaluation("ev-2");
+    expect(lenient.label).toBeNull();
+    expect(lenient.environment).toEqual({});
+    expect(lenient.limitations).toEqual([]);
+  });
+
+  it("rejects a malformed body", async () => {
+    server.use(http.get(`${BASE}/v1/evaluations/ev-1`, () => HttpResponse.json({ nope: true })));
+    await expect(api.getEvaluation("ev-1")).rejects.toMatchObject({ code: "unexpected_response" });
+  });
+
+  it("lists, polls, cancels jobs and lists evaluations with paging", async () => {
+    let query = "";
+    server.use(
+      http.get(`${BASE}/v1/evaluations/jobs`, () => HttpResponse.json({ items: [evaluationJobBody] })),
+      http.get(`${BASE}/v1/evaluations/jobs/ejob-1`, () => HttpResponse.json(evaluationJobBody)),
+      http.post(`${BASE}/v1/evaluations/jobs/ejob-1/cancel`, () => HttpResponse.json({ ...evaluationJobBody, status: "cancelled" })),
+      http.get(`${BASE}/v1/evaluations`, ({ request: r }) => {
+        query = new URL(r.url).search;
+        return HttpResponse.json({ items: [evaluationBody], total: 1, limit: 50, offset: 0 });
+      }),
+    );
+    expect(await api.listEvaluationJobs()).toHaveLength(1);
+    expect((await api.getEvaluationJob("ejob-1")).jobId).toBe("ejob-1");
+    expect((await api.cancelEvaluationJob("ejob-1")).status).toBe("cancelled");
+    const page = await api.listEvaluations({ limit: 50, offset: 0 });
+    expect(query).toBe("?limit=50&offset=0");
+    expect(page.total).toBe(1);
+  });
+
+  it("maps a comparison and the not-comparable error", async () => {
+    server.use(http.get(`${BASE}/v1/evaluations/compare`, () => HttpResponse.json(evaluationComparisonBody)));
+    const cmp = await api.compareEvaluations("ev-1", "ev-2");
+    expect(cmp.metrics[0]).toMatchObject({ metric: "score", meanA: 0.5, meanB: 1, delta: 0.5, deltaPercent: 100 });
+    expect(cmp.warnings).toEqual(["generation config differs"]);
+    server.use(http.get(`${BASE}/v1/evaluations/compare`, () => HttpResponse.json(errorBody("evaluations_not_comparable", "datasets differ"), { status: 422 })));
+    await expect(api.compareEvaluations("ev-1", "ev-3")).rejects.toMatchObject({ code: "evaluations_not_comparable", status: 422 });
+  });
+
+  it("lists evaluators and samples", async () => {
+    server.use(
+      http.get(`${BASE}/v1/evaluators`, () => HttpResponse.json({ items: [{ name: "contains", version: "1", limitations: "lexical" }] })),
+      http.get(`${BASE}/v1/evaluations/samples`, () =>
+        HttpResponse.json({ items: [{ id: "sample-arithmetic-v1", name: "sample-arithmetic-v1", item_count: 20, sha256: "a".repeat(64), source: "bundled synthetic sample", licence: "project-authored" }] }),
+      ),
+    );
+    expect(await api.listEvaluators()).toEqual([{ name: "contains", version: "1", limitations: "lexical" }]);
+    expect((await api.listSampleDatasets())[0]).toMatchObject({ id: "sample-arithmetic-v1", itemCount: 20 });
+  });
+
+  it("exports json and markdown using the server file name", async () => {
+    server.use(
+      http.get(`${BASE}/v1/evaluations/ev-1/export`, ({ request: r }) =>
+        new URL(r.url).searchParams.get("format") === "md"
+          ? new HttpResponse("# Evaluation", { headers: { "Content-Type": "text/markdown", "Content-Disposition": 'attachment; filename="evaluation-ev-1.md"' } })
+          : HttpResponse.json({ manifest: {} }),
+      ),
+    );
+    expect((await api.exportEvaluation("ev-1", "md")).filename).toBe("evaluation-ev-1.md");
+    const json = await api.exportEvaluation("ev-1", "json");
+    expect(json).toMatchObject({ filename: "evaluation-ev-1.json", mime: "application/json" });
   });
 });

@@ -3,12 +3,13 @@ import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkMetricKey, BenchmarkPage, BenchmarkRecord, ExportedFile } from "../../domain/benchmark";
 import { BENCHMARK_METRICS } from "../../domain/benchmark";
+import type { EvaluationComparison, EvaluationJob, EvaluationPage, EvaluationRecord, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
 import type { Experiment, ExperimentPage, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
 import type { SystemResources } from "../../domain/resources";
-import { DEMO_BENCHMARKS, DEMO_EXPERIMENTS, DEMO_EXPERIMENT_RESULTS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, DEMO_SYSTEM_RESOURCES, demoOffsetsNs } from "./fixtures";
+import { DEMO_BENCHMARKS, DEMO_EVALUATIONS, DEMO_EVALUATORS, DEMO_SAMPLES, DEMO_EXPERIMENTS, DEMO_EXPERIMENT_RESULTS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, DEMO_SYSTEM_RESOURCES, demoOffsetsNs } from "./fixtures";
 
 const STATUS: ModelStatus = {
   loaded: true,
@@ -26,6 +27,9 @@ const STATUS: ModelStatus = {
 
 const refused = () => new ApiError("demo_mode", "Model control is unavailable in demo mode.", 0);
 const benchmarkRefused = () => new ApiError("demo_mode", "Benchmarks cannot be run or deleted in demo mode.", 0);
+
+const evaluationRefused = () => new ApiError("demo_mode", "Evaluations cannot be run in demo mode.", 0);
+const unknownEvaluation = () => new ApiError("evaluation_not_found", "evaluation not found", 404);
 
 const experimentRefused = () => new ApiError("demo_mode", "Experiments cannot be created, run, deleted or downloaded in demo mode.", 0);
 const unknownExperiment = () => new ApiError("experiment_not_found", "experiment not found", 404);
@@ -247,5 +251,80 @@ export class DemoInferxApi implements InferxApi {
 
   exportExperimentReport(): Promise<ExportedFile> {
     return Promise.reject(experimentRefused());
+  }
+
+  listEvaluators(): Promise<EvaluatorInfo[]> {
+    return Promise.resolve([...DEMO_EVALUATORS]);
+  }
+
+  listSampleDatasets(): Promise<SampleDataset[]> {
+    return Promise.resolve([...DEMO_SAMPLES]);
+  }
+
+  startEvaluationJob(): Promise<EvaluationJob> {
+    return Promise.reject(evaluationRefused());
+  }
+
+  getEvaluationJob(): Promise<EvaluationJob> {
+    return Promise.reject(new ApiError("evaluation_job_not_found", "evaluation job not found", 404));
+  }
+
+  listEvaluationJobs(): Promise<EvaluationJob[]> {
+    return Promise.resolve([]);
+  }
+
+  cancelEvaluationJob(): Promise<EvaluationJob> {
+    return Promise.reject(evaluationRefused());
+  }
+
+  listEvaluations(p: { limit: number; offset: number }): Promise<EvaluationPage> {
+    const newestFirst = [...DEMO_EVALUATIONS].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return Promise.resolve({ items: newestFirst.slice(p.offset, p.offset + p.limit), total: newestFirst.length });
+  }
+
+  private findEvaluation(id: string): EvaluationRecord {
+    const found = DEMO_EVALUATIONS.find((e) => e.evaluationId === id);
+    if (!found) throw unknownEvaluation();
+    return found;
+  }
+
+  getEvaluation(id: string): Promise<EvaluationRecord> {
+    try {
+      return Promise.resolve(this.findEvaluation(id));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  compareEvaluations(aId: string, bId: string): Promise<EvaluationComparison> {
+    try {
+      const a = this.findEvaluation(aId).summary;
+      const b = this.findEvaluation(bId).summary;
+      const pairs: [string, number | null, number | null][] = [
+        ["score", a.scoreMean, b.scoreMean],
+        ["pass_rate", a.passRate, b.passRate],
+        ["ttft_ms", a.ttftMsMean, b.ttftMsMean],
+        ["total_ms", a.totalMsMean, b.totalMsMean],
+      ];
+      const metrics = pairs.map(([metric, meanA, meanB]) => {
+        const delta = meanA === null || meanB === null ? null : meanB - meanA;
+        return { metric, nA: a.nScored, nB: b.nScored, meanA, meanB, delta, deltaPercent: delta === null || !meanA ? null : (delta / meanA) * 100 };
+      });
+      return Promise.resolve({ a: aId, b: bId, metrics, warnings: ["demo data: synthetic, not measurements"] });
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+
+  exportEvaluation(id: string, format: "json" | "md"): Promise<ExportedFile> {
+    try {
+      const e = this.findEvaluation(id);
+      if (format === "json") {
+        return Promise.resolve({ filename: `evaluation-${id}.json`, mime: "application/json", content: JSON.stringify({ notice: DEMO_DATA_NOTICE, ...e }, null, 2) });
+      }
+      return Promise.resolve({ filename: `evaluation-${id}.md`, mime: "text/markdown", content: `# Demo evaluation ${id}\n\n${DEMO_DATA_NOTICE}\n` });
+    } catch (err) {
+      return Promise.reject(err);
+    }
   }
 }

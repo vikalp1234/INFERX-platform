@@ -94,3 +94,11 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **The engine is configuration, not input.** `INFERX_ENGINE` is read at startup from the environment; no request can choose or change the engine, and an unknown value stops startup.
 - **`unsupported_capability` never echoes input.** The message lists only the names of the controls (for example `top_k, seed`), never prompt text or values; the check runs before the request queue and before any state or storage change, so a rejected request cannot hold a slot or leave a record.
 - **Capabilities are declared, not discovered from model files.** A new adapter must pass the shared contract suite; an adapter that claims a capability it does not honour is a defect caught by that suite, not a feature flag.
+
+### 15. Evaluation datasets (v2.2.0)
+
+- **Dataset text is untrusted and never persisted.** Prompts, references and generated outputs exist only in the request body, the in-memory dataset and the running job. They are not written to the database, logs, exports or error messages; a record keeps scores, counts, timings, failure codes and SHA-256 hashes (application tests check the stored record and the logs for a marker; the v2.2.0 real-model run also scans the database file, its WAL and the exports, see [v2.2.0-verification.md](v2.2.0-verification.md)).
+- **Bounded.** `INFERX_EVAL_MAX_ITEMS`, `INFERX_EVAL_MAX_DATASET_BYTES` and a dataset-route body cap are checked before anything runs; `invalid_dataset` messages carry line numbers and fixed text only.
+- **No code execution.** A dataset is parsed as JSON data; nothing in it is evaluated, and evaluators are fixed deterministic functions chosen by name.
+- **Frontend.** The page clears pasted text once the server accepts the job (kept after a rejection so it can be corrected) and never places it in query keys, caches, storage or URLs.
+- **Still no authentication.** Anyone who can reach the API can start evaluations; a run holds the single model slot. Keep it on loopback or a trusted network. Licence and provenance are supplier-stated and unverified.

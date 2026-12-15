@@ -10,6 +10,7 @@ from app.adapters.inbound.http.benchmarks import benchmarks_router
 from app.adapters.inbound.http.body_limit import BodyLimitMiddleware
 from app.adapters.inbound.http.dependencies import ApiDependencies
 from app.adapters.inbound.http.errors import register_error_handlers
+from app.adapters.inbound.http.evaluations import evaluations_router
 from app.adapters.inbound.http.experiments import experiments_router
 from app.adapters.inbound.http.generate import generate_router
 from app.adapters.inbound.http.health import health_router
@@ -79,9 +80,20 @@ def create_app(container: Container | None = None) -> FastAPI:
         experiment_catalog=container.experiment_catalog,
         experiment_runs=container.experiment_runs,
         get_experiment_results=container.get_experiment_results,
+        evaluation_jobs=container.evaluation_jobs,
+        evaluation_history=container.evaluation_history,
+        compare_evaluations=container.compare_evaluations,
+        export_evaluation=container.export_evaluation,
+        evaluation_limits=container.settings.to_evaluation_limits(),
     )
     # Added last = outermost: the request ID is set before anything else runs.
-    app.add_middleware(BodyLimitMiddleware, max_bytes=container.settings.max_body_bytes)
+    # A dataset upload is larger than any other body: only its route gets a larger cap
+    # (JSON escaping can double the dataset text).
+    app.add_middleware(
+        BodyLimitMiddleware,
+        max_bytes=container.settings.max_body_bytes,
+        overrides={"/v1/evaluations/jobs": container.settings.eval_max_dataset_bytes * 2 + 65536},
+    )
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     app.include_router(health_router)
@@ -94,5 +106,6 @@ def create_app(container: Container | None = None) -> FastAPI:
     app.include_router(benchmark_jobs_router)
     app.include_router(benchmarks_router)
     app.include_router(experiments_router)
+    app.include_router(evaluations_router)
     app.include_router(system_router)
     return app
