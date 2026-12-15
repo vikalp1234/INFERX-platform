@@ -2,12 +2,13 @@ import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { Experiment, ExperimentPage, ExperimentRequest, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { SystemResources } from "../../domain/resources";
 import type { TokenizeResult } from "../../domain/tokenize";
 import { type SseMessage, parseSse } from "./sse";
-import { toBenchmark, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult } from "./mappers";
+import { toBenchmark, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult } from "./mappers";
 
 export function generateBody(req: GenerateRequest): Record<string, unknown> {
   return {
@@ -213,6 +214,61 @@ export class HttpInferxApi implements InferxApi {
     const disposition = res.headers.get("Content-Disposition") ?? "";
     const named = /filename="([^"\\/]+)"/.exec(disposition)?.[1];
     return { filename: named ?? `benchmark-${id}.csv`, mime: "text/csv", content: await res.text() };
+  }
+
+  async createExperiment(req: ExperimentRequest): Promise<Experiment> {
+    const body: Record<string, unknown> = { name: req.name, question: req.question, kind: req.kind, warmup_runs: req.warmupRuns, measured_runs: req.measuredRuns };
+    if (req.kind === "repeat") body["prompt"] = req.prompt;
+    else body["sweep_targets"] = req.sweepTargets;
+    if (req.maxNewTokens !== null) body["max_new_tokens"] = req.maxNewTokens;
+    return toExperiment(await this.request("/v1/experiments", jsonInit(body)));
+  }
+
+  async listExperiments(p: { limit: number; offset: number }): Promise<ExperimentPage> {
+    const params = new URLSearchParams({ limit: String(p.limit), offset: String(p.offset) });
+    return toExperimentPage(await this.request(`/v1/experiments?${params.toString()}`));
+  }
+
+  async deleteExperiment(id: string): Promise<void> {
+    await this.fetchOk(`/v1/experiments/${encodeURIComponent(id)}`, { method: "DELETE" });
+  }
+
+  async startExperimentRun(experimentId: string, prompt: string | null): Promise<ExperimentRun> {
+    const body = prompt === null ? {} : { prompt };
+    return toExperimentRun(await this.request(`/v1/experiments/${encodeURIComponent(experimentId)}/runs`, jsonInit(body)));
+  }
+
+  async listExperimentRuns(experimentId: string): Promise<ExperimentRun[]> {
+    return toExperimentRunList(await this.request(`/v1/experiments/${encodeURIComponent(experimentId)}/runs`));
+  }
+
+  async listActiveExperimentRuns(): Promise<ExperimentRun[]> {
+    return toExperimentRunList(await this.request("/v1/experiment-runs?status=running"));
+  }
+
+  async getExperimentRun(runId: string): Promise<ExperimentRun> {
+    return toExperimentRun(await this.request(`/v1/experiment-runs/${encodeURIComponent(runId)}`));
+  }
+
+  async cancelExperimentRun(runId: string): Promise<ExperimentRun> {
+    return toExperimentRun(await this.request(`/v1/experiment-runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }));
+  }
+
+  async getExperimentResults(experimentId: string, runId?: string): Promise<ExperimentResults> {
+    const query = runId ? `?${new URLSearchParams({ run_id: runId }).toString()}` : "";
+    return toExperimentResults(await this.request(`/v1/experiments/${encodeURIComponent(experimentId)}/results${query}`));
+  }
+
+  async exportExperimentReport(experimentId: string, format: "md" | "html", runId?: string): Promise<ExportedFile> {
+    const params = new URLSearchParams({ format });
+    if (runId) params.set("run_id", runId);
+    const res = await this.fetchOk(`/v1/experiments/${encodeURIComponent(experimentId)}/report?${params.toString()}`);
+    const named = /filename="([^"\\/]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
+    return {
+      filename: named ?? `experiment-${experimentId}.${format}`,
+      mime: format === "md" ? "text/markdown" : "text/html",
+      content: await res.text(),
+    };
   }
 
   async getSystemResources(): Promise<SystemResources> {
