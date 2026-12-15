@@ -4,6 +4,21 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-15
+
+Engine capabilities: engines declare what they support and unsupported requests fail safely. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Evidence: [docs/v2.1.0-verification.md](docs/v2.1.0-verification.md); architecture: [docs/architecture/v2.1.0-engine-capabilities.md](docs/architecture/v2.1.0-engine-capabilities.md).
+
+### Added
+- `ModelExecutionPort.capabilities()` returning `EngineCapabilities`: ten flags (`streaming`, `cancellation`, `seed`, `top_k`, `top_p`, `repetition_penalty`, `token_timings`, `kv_cache_estimate`, `batching`, `quantization`) plus the engine name and version. The `transformers` engine declares everything except `batching` and `quantization`.
+- **422 `unsupported_capability`** when a request uses a control the engine lacks (`seed: 0` counts as used; `repetition_penalty: 1.0` does not). The check runs first in generate, stream, benchmarks, benchmark jobs, experiment runs and the KV estimate: before the request queue and before anything is stored. The message names only the controls.
+- `GET /v1/model` gains `engine` (`name`, `version`, `capabilities`). New runs, benchmarks and reports record `engine` and `engine_version` in the environment; benchmark compare warns "engine differs between the two benchmarks".
+- `INFERX_ENGINE` (default `transformers`, the only registered engine); an unknown value stops startup with the registered names.
+- Frontend: unsupported controls are disabled with "Not supported by the <engine> engine."; Run, Generate and Stop are disabled when their capability is missing; the Model registry page shows an Engine section; a server that reports no engine leaves everything enabled and claims nothing; demo mode shows a labelled demo engine.
+- The shared adapter contract suite now checks declared capabilities and runs against the Transformers adapter (real model), the fake and a reduced test double. No new dependency, no migration.
+
+### Not included
+No vLLM adapter (no GPU available to build or verify it), no batching or concurrency experiments, no worker isolation; these remain planned.
+
 ## [2.0.0] - 2026-12-15
 
 Performance Lab: honest statistics, resource capture, saved experiments and their UI. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Release gate: [docs/v2.0.0-verification.md](docs/v2.0.0-verification.md).
