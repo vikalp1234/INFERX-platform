@@ -34,6 +34,10 @@ INFERX v1.0.0 is a **learning and measurement tool for local or trusted use**. I
 
 **Model registry** — the approved model with its pinned revision, load and unload. Controls need `INFERX_MODEL_CONTROL_ENABLED=true` on the backend and are disabled while the model is busy.
 
+## Engines (v2.1.0)
+
+The Model registry page has an **Engine** section: the engine's name and version and a table of what it supports ("Supported" / "Not supported"). When an engine does not support a control, that control is disabled on the Playground and Benchmark Lab with the reason "Not supported by the <name> engine.", and Run buttons are disabled when the engine lacks what they need. If the server does not report an engine (an older version), nothing is disabled and the page says "Engine not reported by this server." Demo mode shows a labelled demo engine.
+
 ## Limits and honest caveats
 
 - Single process, one request at a time by default; extra requests wait briefly, then get "overloaded".

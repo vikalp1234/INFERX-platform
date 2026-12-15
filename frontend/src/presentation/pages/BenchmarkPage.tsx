@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { useApi } from "../../application/api-context";
 import { useBenchmark, useBenchmarks, useBenchmarkJob, useComparison, useDeleteBenchmark } from "../../application/benchmark-queries";
+import { useModelStatus } from "../../application/queries";
 import { formatDateTime } from "../../domain/format";
 import type { Provenance } from "../../domain/provenance";
 import { BenchmarkDetail } from "../components/BenchmarkDetail";
@@ -28,6 +29,7 @@ export function BenchmarkPage() {
     if (finished.benchmarkId) setSelected(finished.benchmarkId);
   });
   const remove = useDeleteBenchmark();
+  const status = useModelStatus();
   const demo = api.mode === "demo";
   const items = list.data?.items ?? [];
   const provenance: Provenance = demo ? "demo" : "measured";
@@ -55,6 +57,7 @@ export function BenchmarkPage() {
         onCancel={runner.cancel}
         disabledReason={demo ? DEMO_REASON : null}
         onSubmit={runner.start}
+        engine={status.data?.engine ?? null}
       />
       {runner.isGone ? <p role="status">The benchmark job is no longer available (the server may have restarted). Check the history below.</p> : null}
       {runner.job && runner.job.status === "failed" ? <p role="status">The benchmark failed ({runner.job.errorCode ?? "unknown error"}).</p> : null}

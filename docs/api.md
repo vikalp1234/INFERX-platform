@@ -11,7 +11,7 @@ The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVIS
 | Route | Purpose |
 |---|---|
 | `GET /health` | Process liveness only; never checks the model |
-| `GET /v1/model` | `{"loaded": bool, "state": str, "model_id": str, "revision": str, "control_enabled": bool}` (`control_enabled` mirrors `INFERX_MODEL_CONTROL_ENABLED`; the load/unload responses carry the same shape); `state` ∈ unloaded, loading, ready, busy, unloading, error |
+| `GET /v1/model` | `{"loaded": bool, "state": str, "model_id": str, "revision": str, "control_enabled": bool}` (`control_enabled` mirrors `INFERX_MODEL_CONTROL_ENABLED`; the load/unload responses carry the same shape); `state` ∈ unloaded, loading, ready, busy, unloading, error; since v2.1.0 also `"engine": {"name", "version", "capabilities": {<ten booleans>}}` (see [Engines and capabilities](#engines-and-capabilities-v210)) |
 | `POST /v1/model/load` | Load the configured pinned model (idempotent). **403 `control_disabled` unless `INFERX_MODEL_CONTROL_ENABLED=true`** |
 | `POST /v1/model/unload` | Unload (idempotent). Refused with 409 `model_busy` while any inference runs. Same 403 default |
 | `GET /v1/runs` | Run history, newest first: `?limit=1..100` (default 20), `?offset>=0`, `?status=completed\|failed\|cancelled` → `{items, total, limit, offset}` |
@@ -76,6 +76,12 @@ An **experiment** is a saved question plus a protocol: either `repeat` (one prom
 - **`GET /v1/experiments/{id}/results?run_id=`** (default: the latest run): `{experiment, run, points[], warnings[], percentile_method}`. Each point is `{point_index, label, target_prompt_tokens, early_stop_runs, kv_cache_estimate: {bytes, provenance: "derived"} | null, benchmark}` where `benchmark` is the full benchmark response (observations, summaries with percentiles, resources). `early_stop_runs` counts observations with fewer than `max_new_tokens` output tokens. `warnings` are fixed texts (failed or cancelled point, fewer than 3 observations, early stops, observed prompt tokens different from the target, and environment, protocol version or model revision differing between the points or from the previous run of the same experiment). Nothing in the response ranks points or claims significance.
 - **`GET /v1/experiments/{id}/report?format=md|html&run_id=`**: a methodology-first report as a download (`Content-Disposition: attachment; filename="experiment-<id>.md|.html"`; `text/markdown` or `text/html`, both UTF-8, `X-Content-Type-Options: nosniff`; the HTML also sends `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`). The HTML is a single self-contained document (inline CSS, no scripts, no external resources) with every dynamic string escaped. Another `format` is 422.
 
+## Engines and capabilities (v2.1.0)
+
+The engine is chosen by configuration (`INFERX_ENGINE`, default `transformers`, the only registered engine), never by a request. `GET /v1/model` reports its `name`, `version` and ten capability flags, in this order: `streaming`, `cancellation`, `seed`, `top_k`, `top_p`, `repetition_penalty`, `token_timings`, `kv_cache_estimate`, `batching`, `quantization`. A flag is `true` only if the engine genuinely supports it; nothing is emulated.
+
+A request that **uses** a control the engine lacks gets `422 unsupported_capability` before any work starts (before the request queue, so it never waits): `top_k`, `top_p`, `seed` count as used when not null (`seed: 0` is used), `repetition_penalty` when not 1.0. `/v1/generate/stream` also needs `streaming`; benchmarks, benchmark jobs and experiment runs need `token_timings` (sweeps also `kv_cache_estimate`). `temperature`, `max_new_tokens` and greedy decoding are baseline for every engine. New benchmarks, runs and reports record `engine` and `engine_version` in their environment (older records lack them). The `transformers` engine supports everything except `batching` and `quantization`.
+
 ## Streaming (SSE)
 
 `Content-Type: text/event-stream`. Events:
@@ -96,6 +102,7 @@ Always `{"error": {"code", "message", "request_id"}}`; `request_id` equals the `
 
 | Status | `code` | When |
 |---|---|---|
+| 422 | `unsupported_capability` | the request uses a control the configured engine does not support (for example `this engine does not support: top_k, seed`); nothing starts and nothing is stored (see [Engines and capabilities](#engines-and-capabilities-v210)) |
 | 422 | `invalid_request` | schema or domain validation (unknown field, bad type, empty or too long prompt, `max_new_tokens` over limit, contradictory sampling) |
 | 413 | `payload_too_large` | body over `INFERX_MAX_BODY_BYTES` |
 | 409 | `model_not_loaded` | model not loaded (state `unloaded` or `error`) |

@@ -57,12 +57,19 @@ class GenerateResponse(BaseModel):
     metrics: dict[str, Any]
 
 
+class EngineResponse(BaseModel):
+    name: str
+    version: str
+    capabilities: dict[str, bool]
+
+
 class ModelStatusResponse(BaseModel):
     loaded: bool
     state: str
     model_id: str
     revision: str
     control_enabled: bool
+    engine: EngineResponse
 
 
 class ErrorBody(BaseModel):

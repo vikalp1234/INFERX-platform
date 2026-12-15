@@ -104,3 +104,9 @@ def test_resource_sample_interval_out_of_range_rejected(monkeypatch, value):
     monkeypatch.setenv("INFERX_RESOURCE_SAMPLE_INTERVAL_MS", value)
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_engine_defaults_to_transformers_and_reads_the_environment(monkeypatch):
+    assert Settings(_env_file=None).engine == "transformers"
+    monkeypatch.setenv("INFERX_ENGINE", "other")
+    assert Settings(_env_file=None).engine == "other"

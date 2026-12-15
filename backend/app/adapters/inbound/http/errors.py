@@ -34,6 +34,7 @@ from app.domain.exceptions import (
     RequestCancelledError,
     ResourcesUnavailableError,
     RunNotFoundError,
+    UnsupportedCapabilityError,
 )
 
 
@@ -66,6 +67,8 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         | InvalidExperimentError,
     ):
         return 422, "invalid_request", str(exc)
+    if isinstance(exc, UnsupportedCapabilityError):
+        return 422, "unsupported_capability", str(exc)
     if isinstance(exc, PromptHashMismatchError):
         return 422, "prompt_hash_mismatch", "prompt does not match the experiment"
     if isinstance(exc, ExperimentNotFoundError):

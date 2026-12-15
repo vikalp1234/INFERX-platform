@@ -17,7 +17,27 @@ describe("HttpInferxApi model status", () => {
       modelId: modelBody.model_id,
       revision: modelBody.revision,
       controlEnabled: true,
+      engine: { name: "transformers", version: "5.0", capabilities: { ...modelBody.engine.capabilities } },
     });
+  });
+
+  it("maps a server that reports no engine to null, and a malformed one to null", async () => {
+    const { engine: _drop, ...older } = modelBody;
+    void _drop;
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.json(older)));
+    expect((await api.getModelStatus()).engine).toBeNull();
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.json({ ...modelBody, engine: { name: 7 } })));
+    expect((await api.getModelStatus()).engine).toBeNull();
+  });
+
+  it("treats a non-boolean capability flag as false and a missing one as false", async () => {
+    const caps = { ...modelBody.engine.capabilities, seed: "yes" } as Record<string, unknown>;
+    delete caps["top_k"];
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.json({ ...modelBody, engine: { ...modelBody.engine, capabilities: caps } })));
+    const engine = (await api.getModelStatus()).engine;
+    expect(engine?.capabilities.seed).toBe(false);
+    expect(engine?.capabilities.top_k).toBe(false);
+    expect(engine?.capabilities.streaming).toBe(true);
   });
 
   it("maps an unknown future state to unknown and ignores extra fields", async () => {

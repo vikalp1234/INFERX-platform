@@ -2,6 +2,7 @@ import threading
 from collections.abc import Iterator
 from typing import Protocol
 
+from app.domain.inference.capabilities import EngineCapabilities
 from app.domain.inference.generation import (
     GenerationConfig,
     GenerationResult,
@@ -24,9 +25,13 @@ class ModelExecutionPort(Protocol):
       exactly one ``StreamFinished``; setting ``cancel`` ends it early with
       ``finish_reason=CANCELLED``; it raises ``ModelNotLoadedError`` on the first step when
       unloaded; closing the iterator early stops the work and frees the port.
+    - ``capabilities`` is static, callable before load and never emulated: a declared capability
+      works, an undeclared one is rejected by the application before reaching the engine.
     - ``generate`` returns timings with one stamp per output token; ``architecture``
       requires a loaded model.
     """
+
+    def capabilities(self) -> EngineCapabilities: ...
 
     def load(self, spec: ModelSpec) -> None: ...
 

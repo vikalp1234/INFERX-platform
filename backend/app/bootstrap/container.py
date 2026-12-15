@@ -17,6 +17,7 @@ from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.resource_probe import ResourceProbePort
 from app.application.ports.outbound.run_repository import RunRepository
 from app.application.services.benchmark_jobs import BenchmarkJobs
+from app.application.services.capability_guard import CapabilityGuard
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.model_lifecycle import ModelLifecycleService
@@ -105,6 +106,20 @@ class Container:
         logger.info("shutdown_finished")
 
 
+ENGINES: dict[str, Callable[[Settings], ModelExecutionPort]] = {
+    "transformers": lambda settings: TransformersInferenceAdapter(device=settings.device),
+}
+
+
+def _build_execution(settings: Settings) -> ModelExecutionPort:
+    factory = ENGINES.get(settings.engine)
+    if factory is None:
+        raise ValueError(
+            f"unknown engine {settings.engine!r}; registered: {', '.join(sorted(ENGINES))}"
+        )
+    return factory(settings)
+
+
 def build_container(
     settings: Settings,
     execution: ModelExecutionPort | None = None,
@@ -114,7 +129,8 @@ def build_container(
     experiment_repository: ExperimentRepository | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
-    execution = execution or TransformersInferenceAdapter(device=settings.device)
+    execution = execution or _build_execution(settings)
+    caps = execution.capabilities()
     dispose: Callable[[], None] = _noop
     if run_repository is None or benchmark_repository is None or experiment_repository is None:
         engine = build_engine(settings.database_url)
@@ -124,17 +140,20 @@ def build_container(
         benchmark_repository = benchmark_repository or SqlAlchemyBenchmarkRepository(sessions)
         experiment_repository = experiment_repository or SqlAlchemyExperimentRepository(sessions)
     recorder = RunRecorder(
-        run_repository, SystemEnvironmentProbe(settings.device), settings.to_model_spec()
+        run_repository,
+        SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version),
+        settings.to_model_spec(),
     )
     limits = settings.to_input_limits()
     gate = RequestGate(settings.to_gate_config())
+    guard = CapabilityGuard(execution)
     lifecycle = ModelLifecycleService(
         execution,
         settings.to_model_spec(),
         load_timeout_s=settings.model_load_timeout_s,
         unload_timeout_s=settings.model_unload_timeout_s,
     )
-    probe = SystemEnvironmentProbe(settings.device)
+    probe = SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version)
     resource_probe = resource_probe or PsutilResourceProbe()
     run_benchmark = RunBenchmark(
         execution,
@@ -145,6 +164,7 @@ def build_container(
         probe,
         settings.to_model_spec(),
         sampler=ResourceSampler(resource_probe, settings.resource_sample_interval_ms),
+        guard=guard,
     )
     slot = ExclusiveJobSlot()
     experiment_runs: ExperimentRuns  # assigned below; the catalog only needs its is_active
@@ -158,10 +178,11 @@ def build_container(
         experiment_catalog,
         experiment_repository,
         run_benchmark,
-        EstimateKvCache(execution),
+        EstimateKvCache(execution, guard),
         lambda text: execution.tokenize(text).count,
         limits,
         slot,
+        guard=guard,
     )
     return Container(
         settings=settings,
@@ -171,13 +192,13 @@ def build_container(
         unload_model=UnloadModel(lifecycle),
         model_control=ModelControl(lifecycle, settings.model_control_enabled),
         tokenize_prompt=TokenizePrompt(execution, limits),
-        generate_text=GenerateText(execution, limits, gate, lifecycle, recorder),
-        estimate_kv_cache=EstimateKvCache(execution),
+        generate_text=GenerateText(execution, limits, gate, lifecycle, recorder, guard),
+        estimate_kv_cache=EstimateKvCache(execution, guard),
         gate=gate,
         run_history=RunHistory(run_repository),
-        stream_generation=StreamGeneration(execution, limits, gate, lifecycle, recorder),
+        stream_generation=StreamGeneration(execution, limits, gate, lifecycle, recorder, guard),
         get_model_status=GetModelStatus(
-            lifecycle, settings.to_model_spec(), settings.model_control_enabled
+            lifecycle, settings.to_model_spec(), settings.model_control_enabled, caps
         ),
         run_benchmark=run_benchmark,
         benchmark_history=BenchmarkHistory(benchmark_repository),

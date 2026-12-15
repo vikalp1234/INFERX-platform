@@ -1,4 +1,5 @@
 import { ApiError } from "../../domain/api-error";
+import { CAPABILITY_NAMES, type CapabilityName, type EngineInfo } from "../../domain/engine";
 import { type ModelStatus, toModelState } from "../../domain/model";
 import type { Metric } from "../../domain/provenance";
 import {
@@ -45,7 +46,17 @@ export function toModelStatus(data: unknown): ModelStatus {
     modelId: str(d["model_id"], "model status"),
     revision: str(d["revision"], "model status"),
     controlEnabled: d["control_enabled"] === true,
+    engine: toEngine(d["engine"]),
   };
+}
+
+function toEngine(value: unknown): EngineInfo | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const e = value as Json;
+  if (typeof e["name"] !== "string" || typeof e["version"] !== "string") return null;
+  const raw = typeof e["capabilities"] === "object" && e["capabilities"] !== null ? (e["capabilities"] as Json) : {};
+  const capabilities = Object.fromEntries(CAPABILITY_NAMES.map((n) => [n, raw[n] === true])) as Record<CapabilityName, boolean>;
+  return { name: e["name"], version: e["version"], capabilities };
 }
 
 const KINDS: readonly RunKind[] = ["generate", "stream"];

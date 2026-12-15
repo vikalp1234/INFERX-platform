@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     model_revision: str = "a10cc1512eabd3dde888204e902eca88bddb4951"
     max_prompt_chars: int = Field(default=4000, ge=1)
     max_new_tokens: int = Field(default=256, ge=1)
+    engine: str = "transformers"
     autoload_model: bool = False
     database_url: str = "sqlite:///./data/inferx.db"
     db_auto_migrate: bool = True

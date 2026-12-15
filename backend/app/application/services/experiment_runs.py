@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from app.application.dto.experiment_tag import ExperimentTag
 from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.experiment_repository import ExperimentRepository
+from app.application.services.capability_guard import CapabilityGuard
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
 from app.application.use_cases.experiment_catalog import ExperimentCatalog, verify_prompt
@@ -74,7 +75,9 @@ class ExperimentRuns:
         slot: ExclusiveJobSlot,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         id_factory: Callable[[], str] = lambda: uuid.uuid4().hex,
+        guard: CapabilityGuard | None = None,
     ) -> None:
+        self._guard = guard
         self._catalog = catalog
         self._experiments = experiments
         self._runner = runner
@@ -90,6 +93,11 @@ class ExperimentRuns:
     def start(self, experiment_id: str, prompt: str | None) -> ExperimentRun:
         experiment = self._catalog.get(experiment_id)
         config = GenerationConfig(**experiment.config)  # type: ignore[arg-type]
+        if self._guard is not None:
+            self._guard.check_config(config)
+            self._guard.require("token_timings")
+            if experiment.kind == "context_sweep":
+                self._guard.require("kv_cache_estimate")
         points = self._plan(experiment, config, prompt)
         run = ExperimentRun(
             run_id=self._id_factory(),

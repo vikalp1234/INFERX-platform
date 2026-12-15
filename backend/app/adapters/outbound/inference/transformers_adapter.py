@@ -18,6 +18,7 @@ restored afterwards; unseeded requests never touch the RNG.
 """
 
 import gc
+import importlib.metadata
 import queue
 import threading
 import time
@@ -31,6 +32,7 @@ from app.domain.exceptions import (
     ModelLoadError,
     ModelNotLoadedError,
 )
+from app.domain.inference.capabilities import EngineCapabilities
 from app.domain.inference.generation import (
     FinishReason,
     GenerationConfig,
@@ -48,10 +50,28 @@ _JOIN_TIMEOUT_S = 30.0
 class TransformersInferenceAdapter:
     def __init__(self, device: str = "cpu") -> None:
         self._device = device
+        try:
+            self._engine_version = importlib.metadata.version("transformers")
+        except importlib.metadata.PackageNotFoundError:
+            self._engine_version = "unknown"
         self._lock = threading.Lock()
         self._model: Any = None
         self._tokenizer: Any = None
         self._torch: Any = None
+
+    def capabilities(self) -> EngineCapabilities:
+        return EngineCapabilities(
+            engine="transformers",
+            engine_version=self._engine_version,
+            streaming=True,
+            cancellation=True,
+            seed=True,
+            top_k=True,
+            top_p=True,
+            repetition_penalty=True,
+            token_timings=True,
+            kv_cache_estimate=True,
+        )
 
     def is_loaded(self) -> bool:
         return self._model is not None and self._tokenizer is not None

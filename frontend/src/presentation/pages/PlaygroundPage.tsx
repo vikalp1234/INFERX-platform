@@ -55,7 +55,7 @@ export function PlaygroundPage() {
     <div className="grid grid-cols-1 gap-6">
       <h1 className="text-2xl font-bold">Playground</h1>
       <p className="m-0">Send a prompt to the model and watch the response stream in, with per-run timing.</p>
-      <GenerationForm streaming={streaming} disabledReason={disabledReason} onSubmit={start} onStop={stop} onPromptChange={setPrompt} />
+      <GenerationForm streaming={streaming} disabledReason={disabledReason} onSubmit={start} onStop={stop} onPromptChange={setPrompt} engine={status.data?.engine ?? null} />
       {notReady ? (
         <p className="m-0">
           Load a model in the <Link to="/registry">Model registry</Link> first.

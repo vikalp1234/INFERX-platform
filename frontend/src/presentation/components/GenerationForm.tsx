@@ -1,4 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useId, useState } from "react";
+import { type CapabilityName, type EngineInfo, capabilityReason } from "../../domain/engine";
 import { Field } from "./Field";
 import { DEFAULT_GENERATE_REQUEST, type GenerateRequest, MAX_PROMPT_CHARS, validateGenerateRequest } from "../../domain/generation";
 
@@ -8,12 +9,16 @@ interface Props {
   onSubmit: (req: GenerateRequest) => void;
   onStop: () => void;
   onPromptChange: (prompt: string) => void;
+  /** What the server's engine supports; null when the server did not report one. */
+  engine: EngineInfo | null;
 }
 
 const num = (s: string): number => (s.trim() === "" ? Number.NaN : Number(s));
 const numOrNull = (s: string): number | null => (s.trim() === "" ? null : Number(s));
 
-export function GenerationForm({ streaming, disabledReason, onSubmit, onStop, onPromptChange }: Props) {
+export function GenerationForm({ streaming, disabledReason: baseReason, onSubmit, onStop, onPromptChange, engine }: Props) {
+  const disabledReason = baseReason ?? capabilityReason(engine, "streaming");
+  const off = (name: CapabilityName) => capabilityReason(engine, name);
   const promptId = useId();
   const [prompt, setPrompt] = useState("");
   const [maxNew, setMaxNew] = useState(String(DEFAULT_GENERATE_REQUEST.maxNewTokens));
@@ -30,10 +35,10 @@ export function GenerationForm({ streaming, disabledReason, onSubmit, onStop, on
       prompt,
       maxNewTokens: num(maxNew),
       temperature: num(temperature),
-      topK: numOrNull(topK),
-      topP: numOrNull(topP),
-      repetitionPenalty: num(penalty),
-      seed: numOrNull(seed),
+      topK: off("top_k") ? null : numOrNull(topK),
+      topP: off("top_p") ? null : numOrNull(topP),
+      repetitionPenalty: off("repetition_penalty") ? 1 : num(penalty),
+      seed: off("seed") ? null : numOrNull(seed),
     };
     const found = validateGenerateRequest(req);
     setProblems(found);
@@ -78,10 +83,10 @@ export function GenerationForm({ streaming, disabledReason, onSubmit, onStop, on
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <Field label="Max new tokens" value={maxNew} onChange={setMaxNew} hint="1–256" />
         <Field label="Temperature" value={temperature} onChange={setTemperature} hint="0 = greedy" />
-        <Field label="Top-k" value={topK} onChange={setTopK} hint="blank = off; needs temperature > 0" />
-        <Field label="Top-p" value={topP} onChange={setTopP} hint="blank = off; needs temperature > 0" />
-        <Field label="Repetition penalty" value={penalty} onChange={setPenalty} />
-        <Field label="Seed" value={seed} onChange={setSeed} hint="blank = random" />
+        <Field label="Top-k" value={topK} onChange={setTopK} hint="blank = off; needs temperature > 0" disabledReason={off("top_k")} />
+        <Field label="Top-p" value={topP} onChange={setTopP} hint="blank = off; needs temperature > 0" disabledReason={off("top_p")} />
+        <Field label="Repetition penalty" value={penalty} onChange={setPenalty} disabledReason={off("repetition_penalty")} />
+        <Field label="Seed" value={seed} onChange={setSeed} hint="blank = random" disabledReason={off("seed")} />
       </div>
       {problems.length > 0 ? (
         <ul role="alert" className="m-0 list-disc rounded p-3 pl-6" style={{ background: "var(--err-bg)", color: "var(--err-fg)" }}>
@@ -96,9 +101,12 @@ export function GenerationForm({ streaming, disabledReason, onSubmit, onStop, on
           Generate
         </button>
         {streaming ? (
-          <button type="button" onClick={onStop} className="rounded border px-4 py-2 font-medium" style={{ borderColor: "var(--border)" }}>
-            Stop
-          </button>
+          <>
+            <button type="button" onClick={onStop} disabled={off("cancellation") !== null} className="rounded border px-4 py-2 font-medium disabled:opacity-60" style={{ borderColor: "var(--border)" }}>
+              Stop
+            </button>
+            {off("cancellation") ? <p className="m-0 self-center text-sm">Stop: {off("cancellation")}</p> : null}
+          </>
         ) : null}
       </div>
     </form>

@@ -12,6 +12,8 @@ KEYS = {
     "transformers",
     "cpu_count",
     "ram_total_mb",
+    "engine",
+    "engine_version",
 }
 
 
@@ -61,3 +63,10 @@ def test_snapshot_reports_machine_size_as_digit_strings():
     snap = SystemEnvironmentProbe(device="cpu").snapshot()
     assert snap["cpu_count"].isdigit() and int(snap["cpu_count"]) >= 1
     assert snap["ram_total_mb"].isdigit() and int(snap["ram_total_mb"]) > 0
+
+
+def test_probe_records_the_engine_it_was_given_and_defaults_to_unknown():
+    snap = SystemEnvironmentProbe("cpu", engine="transformers", engine_version="5.1").snapshot()
+    assert (snap["engine"], snap["engine_version"]) == ("transformers", "5.1")
+    plain = SystemEnvironmentProbe("cpu").snapshot()
+    assert (plain["engine"], plain["engine_version"]) == ("unknown", "unknown")

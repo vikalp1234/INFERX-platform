@@ -179,3 +179,18 @@ def test_compare_warns_about_different_prompts_only_when_both_hashes_exist():
     assert text in CompareBenchmarks(repo).execute("a", "b").warnings
     assert text not in CompareBenchmarks(repo).execute("a", "legacy").warnings
     assert text not in CompareBenchmarks(repo).execute("a", "a").warnings
+
+
+def test_compare_warns_when_engines_differ_and_stays_silent_when_one_lacks_the_key():
+    from dataclasses import replace
+
+    text = "engine differs between the two benchmarks"
+    base = {"python": "3.12", "device": "cpu"}
+    repo = InMemoryBenchmarkRepository()
+    repo.add(replace(rec("a"), environment={**base, "engine": "transformers"}))
+    repo.add(replace(rec("b"), environment={**base, "engine": "other"}))
+    repo.add(replace(rec("old"), environment=base))
+    repo.add(replace(rec("same"), environment={**base, "engine": "transformers"}))
+    assert text in CompareBenchmarks(repo).execute("a", "b").warnings
+    assert text not in CompareBenchmarks(repo).execute("a", "old").warnings
+    assert text not in CompareBenchmarks(repo).execute("a", "same").warnings

@@ -149,3 +149,22 @@ def test_job_path_records_resources_and_leaves_no_sampler_thread():
     record = repo.get(final.benchmark_id)
     assert record.resources is not None and record.resources.samples >= 2
     assert [t for t in threading.enumerate() if t.name == SAMPLER_THREAD_NAME] == []
+
+
+def test_job_start_without_token_timings_raises_and_stores_nothing():
+    from app.application.services.capability_guard import CapabilityGuard
+    from app.domain.exceptions import UnsupportedCapabilityError
+    from tests.application.test_capability_enforcement import Flagged
+
+    fake = Flagged()
+    lifecycle = ModelLifecycleService(fake, SPEC)
+    lifecycle.load()
+    repo = InMemoryBenchmarkRepository()
+    runner = RunBenchmark(
+        fake, InputLimits(1000, 8), RequestGate(GateConfig(1, 0, 0.5)), lifecycle, repo,
+        FakeEnvironmentProbe(), SPEC, guard=CapabilityGuard(fake),
+    )  # fmt: skip
+    with pytest.raises(UnsupportedCapabilityError) as info:
+        BenchmarkJobs(runner, 20).start("hello", CONFIG, 0, 1, None)
+    assert info.value.names == ("token_timings",)
+    assert repo.count() == 0

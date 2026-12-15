@@ -39,6 +39,12 @@ def _warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ...]:
         (a.prompt_tokens != b.prompt_tokens, "prompt token counts differ"),
         (dict(a.config) != dict(b.config), "generation config differs"),
         (dict(a.environment) != dict(b.environment), "environment differs"),
+        (
+            "engine" in a.environment
+            and "engine" in b.environment
+            and a.environment["engine"] != b.environment["engine"],
+            "engine differs between the two benchmarks",
+        ),
         (a.measured_runs != b.measured_runs, "requested measured run counts differ"),
         (a.status == "failed", "benchmark A failed part-way; its observations are incomplete"),
         (b.status == "failed", "benchmark B failed part-way; its observations are incomplete"),
