@@ -116,3 +116,33 @@ class ExperimentRunRow(Base):
     error_code: Mapped[str | None] = mapped_column(String(64))
     points_planned: Mapped[int] = mapped_column(Integer, nullable=False)
     points_done: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class EvaluationRunRow(Base):
+    """One finished evaluation. No column can hold dataset or generated text."""
+
+    __tablename__ = "evaluation_runs"
+    __table_args__ = (
+        Index("ix_evaluation_runs_created_at", "created_at"),
+        Index("ix_evaluation_runs_dataset_sha256", "dataset_sha256"),
+    )
+
+    evaluation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    model_id: Mapped[str] = mapped_column(String(256), nullable=False)
+    revision: Mapped[str] = mapped_column(String(64), nullable=False)
+    evaluator_name: Mapped[str] = mapped_column(String(32), nullable=False)
+    evaluator_version: Mapped[str] = mapped_column(String(16), nullable=False)
+    dataset_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    dataset_source: Mapped[str] = mapped_column(String(200), nullable=False)
+    dataset_licence: Mapped[str] = mapped_column(String(200), nullable=False)
+    dataset_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    dataset_item_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    environment: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
+    limitations: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    protocol_version: Mapped[str] = mapped_column(String(32), nullable=False)
