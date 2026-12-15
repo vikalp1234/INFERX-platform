@@ -5,6 +5,8 @@ import { axe } from "vitest-axe";
 import { DemoInferxApi } from "../../adapters/demo/demo-inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { Experiment, ExperimentRun } from "../../domain/experiment";
+import { DEMO_EXPERIMENT_RESULTS } from "../../adapters/demo/fixtures";
+import type { ExperimentResults } from "../../domain/experiment";
 import { READY, makeApi } from "../../test/fake-api";
 import { renderApp } from "../../test/render-app";
 
@@ -285,5 +287,111 @@ describe("accessibility", () => {
     await user.click(runButton());
     await screen.findByRole("button", { name: "Cancel run" });
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+const liveResults = (kind: "context_sweep" | "repeat" = "context_sweep"): ExperimentResults => {
+  const r = DEMO_EXPERIMENT_RESULTS.find((x) => x.experiment.kind === kind)!;
+  return { ...r, experiment: { ...r.experiment, experimentId: "exp-1", source: "live" }, points: r.points.map((p) => ({ ...p, benchmark: { ...p.benchmark, source: "live" as const } })) };
+};
+
+describe("results", () => {
+  it("shows results for the selected experiment, with warnings first", async () => {
+    const user = userEvent.setup();
+    const { api } = expApi([exp()], { getExperimentResults: vi.fn(() => Promise.resolve(liveResults())) });
+    renderApp(api, "/experiments");
+    await pick(user, "repeat-1");
+    expect(await screen.findByRole("region", { name: "Warnings and run status" })).toBeInTheDocument();
+    expect(api.getExperimentResults).toHaveBeenCalledWith("exp-1", undefined);
+    expect(screen.getByRole("table", { name: "Points" })).toBeInTheDocument();
+  });
+
+  it("says there are no runs yet instead of an error", async () => {
+    const user = userEvent.setup();
+    const { api } = expApi([exp()], { getExperimentResults: vi.fn(() => Promise.reject(new ApiError("experiment_run_not_found", "no runs", 404))) });
+    renderApp(api, "/experiments");
+    await pick(user, "repeat-1");
+    expect(await screen.findByText(/no runs yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("refetches results when a run finishes", async () => {
+    const user = userEvent.setup();
+    const { api, state } = expApi([exp({ kind: "context_sweep", promptSha256: null, sweepTargets: [16] })], { getExperimentResults: vi.fn(() => Promise.resolve(liveResults())) });
+    renderApp(api, "/experiments");
+    await pick(user, "repeat-1");
+    await screen.findByRole("table", { name: "Points" });
+    const before = vi.mocked(api.getExperimentResults).mock.calls.length;
+    await user.click(runButton());
+    await screen.findByText(/Running experiment…/);
+    state.run = run({ status: "completed", pointsDone: 3 });
+    await waitFor(() => expect(vi.mocked(api.getExperimentResults).mock.calls.length).toBeGreaterThan(before), { timeout: 4000 });
+  });
+
+  it("downloads the report for the shown run", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    const { api } = expApi([exp()], { getExperimentResults: vi.fn(() => Promise.resolve(liveResults())) });
+    renderApp(api, "/experiments");
+    await pick(user, "repeat-1");
+    await user.click(await screen.findByRole("button", { name: "Download HTML report" }));
+    expect(api.exportExperimentReport).toHaveBeenCalledWith("exp-1", "html", "demo-run-sweep");
+  });
+
+  it("deletes through a confirmation, clears the selection, and Cancel keeps it", async () => {
+    const user = userEvent.setup();
+    const { api, state } = expApi([exp()], { getExperimentResults: vi.fn(() => Promise.resolve(liveResults())), deleteExperiment: vi.fn(() => Promise.resolve()) });
+    vi.mocked(api.deleteExperiment).mockImplementation(() => {
+      state.items = [];
+      return Promise.resolve();
+    });
+    renderApp(api, "/experiments");
+    await pick(user, "repeat-1");
+    await user.click(await screen.findByRole("button", { name: "Delete experiment" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(/5 benchmark record\(s\)/);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.deleteExperiment).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Delete experiment" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(api.deleteExperiment).toHaveBeenCalledWith("exp-1"));
+    await waitFor(() => expect(screen.queryByRole("table", { name: "Points" })).toBeNull());
+    expect(await screen.findByText(/No experiments yet/)).toBeInTheDocument();
+  });
+
+  it("shows a 409 from delete with its request ID and keeps the results", async () => {
+    const user = userEvent.setup();
+    const { api } = expApi([exp()], { getExperimentResults: vi.fn(() => Promise.resolve(liveResults())), deleteExperiment: vi.fn(() => Promise.reject(new ApiError("experiment_running", "A run is active.", 409, "rid-3"))) });
+    renderApp(api, "/experiments");
+    await pick(user, "repeat-1");
+    await user.click(await screen.findByRole("button", { name: "Delete experiment" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Request ID: rid-3")).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Points" })).toBeInTheDocument();
+  });
+
+  it("disables delete while a run is active", async () => {
+    const user = userEvent.setup();
+    const { api } = expApi([exp({ kind: "context_sweep", promptSha256: null, sweepTargets: [16] })], { getExperimentResults: vi.fn(() => Promise.resolve(liveResults())) });
+    renderApp(api, "/experiments");
+    await pick(user, "repeat-1");
+    await screen.findByRole("table", { name: "Points" });
+    await user.click(runButton());
+    await screen.findByText(/Running experiment…/);
+    expect(screen.getByRole("button", { name: "Delete experiment" })).toBeDisabled();
+    expect(screen.getByText("Deleting is disabled while a run is active.")).toBeInTheDocument();
+  });
+
+  it("shows demo results badged demo with report and delete disabled", async () => {
+    const user = userEvent.setup();
+    const spy = vi.spyOn(globalThis, "fetch");
+    const { container } = renderApp(new DemoInferxApi(), "/experiments");
+    await user.click(await screen.findByRole("button", { name: "Select demo-context-sweep" }));
+    expect(await screen.findByRole("table", { name: "Points" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download Markdown report" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete experiment" })).toBeDisabled();
+    expect(screen.queryByText("measured")).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+    expect(spy).not.toHaveBeenCalled();
   });
 });

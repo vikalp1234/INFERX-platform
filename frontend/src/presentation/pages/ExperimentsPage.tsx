@@ -1,8 +1,11 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useApi } from "../../application/api-context";
-import { useCreateExperiment, useExperimentRun, useExperiments } from "../../application/experiment-queries";
+import { useCreateExperiment, useDeleteExperiment, useExperimentResults, useExperimentRun, useExperiments } from "../../application/experiment-queries";
 import { useModelStatus } from "../../application/queries";
+import { ApiError } from "../../domain/api-error";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ErrorAlert, toFailure } from "../components/ErrorAlert";
+import { ExperimentResultsView } from "../components/ExperimentResultsView";
 import { ExperimentForm } from "../components/ExperimentForm";
 import { ExperimentList } from "../components/ExperimentList";
 import { ExperimentRunPanel } from "../components/ExperimentRunPanel";
@@ -19,6 +22,10 @@ export function ExperimentsPage() {
   const runner = useExperimentRun();
   const status = useModelStatus();
   const [selected, setSelected] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const results = useExperimentResults(selected, null);
+  const remove = useDeleteExperiment();
   const items = list.data?.items ?? [];
   const current = items.find((e) => e.experimentId === selected) ?? null;
   const modelLoaded = status.data?.loaded === true;
@@ -44,6 +51,36 @@ export function ExperimentsPage() {
       </section>
 
       <ExperimentRunPanel experiment={current} runner={runner} disabledReason={runReason} />
+
+      {selected !== null && results.isPending ? <p aria-busy="true">Loading results…</p> : null}
+      {results.isError && results.error instanceof ApiError && results.error.code === "experiment_run_not_found" ? <p role="status">This experiment has no runs yet — run it above.</p> : null}
+      {results.isError && !(results.error instanceof ApiError && results.error.code === "experiment_run_not_found") ? <ErrorAlert failure={toFailure(results.error)} /> : null}
+      {results.isSuccess && selected !== null ? (
+        <ExperimentResultsView
+          results={results.data}
+          demo={demo}
+          canDelete={!demo && !runner.isActive}
+          deleteReason={demo ? "Experiments cannot be deleted in demo mode." : runner.isActive ? "Deleting is disabled while a run is active." : null}
+          onDelete={() => setConfirming(true)}
+          deleteRef={deleteRef}
+          getReport={(format) => api.exportExperimentReport(selected, format, results.data.run.runId)}
+        />
+      ) : null}
+      {remove.isError ? <ErrorAlert failure={toFailure(remove.error)} /> : null}
+      {confirming ? (
+        <ConfirmDialog
+          title="Delete this experiment?"
+          description={`Delete this experiment, its runs and the ${results.data?.points.length ?? 0} benchmark record(s) its points produced? This cannot be undone.`}
+          confirmLabel="Delete"
+          onConfirm={() => {
+            const target = selected;
+            setConfirming(false);
+            if (target !== null) remove.mutate(target, { onSuccess: () => setSelected(null) });
+          }}
+          onCancel={() => setConfirming(false)}
+          returnFocusTo={deleteRef}
+        />
+      ) : null}
     </div>
   );
 }
