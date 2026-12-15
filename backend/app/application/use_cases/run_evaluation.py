@@ -112,7 +112,10 @@ class RunEvaluation:
             raise
         except Exception as exc:
             logger.error("evaluation_item_failed", extra={"error_type": type(exc).__name__})
-            code = getattr(exc, "code", "internal_error")
+            raw = getattr(exc, "code", None)
+            # Only INFERX's own string codes are recorded; a foreign exception's `code` may be
+            # an int (urllib's HTTPError) or arbitrary text.
+            code = raw if isinstance(raw, str) and 0 < len(raw) <= 64 else "internal_error"
             return ItemResult(index, "failed", None, code, None, None, None, None, None)
 
     def execute(

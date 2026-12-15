@@ -129,3 +129,33 @@ def test_progress_callback_reports_done_and_total():
         dataset("a", "b"), "exact_match", CONFIG, None, None, lambda d, t: seen.append((d, t))
     )
     assert seen == [(1, 2), (2, 2)]
+
+
+class _ForeignError(Exception):
+    """Like urllib's HTTPError, third-party exceptions can carry a non-string ``code``."""
+
+    code = 503
+
+
+def test_a_foreign_exception_with_a_non_string_code_fails_the_item_not_the_run():
+    from tests.fakes.fake_model_execution import FakeModelExecution
+
+    class Raising(FakeModelExecution):
+        def generate(self, prompt, config):
+            raise _ForeignError("boom")
+
+    runner, *_ = make(fake=Raising())
+    rec = runner.execute(dataset("a", "b"), "exact_match", CONFIG, None)
+    assert [i.status for i in rec.items] == ["failed", "failed"]
+    assert {i.failure_code for i in rec.items} == {"internal_error"}
+    assert rec.status == "completed"
+
+
+def test_cancel_already_set_when_the_run_starts_stores_an_empty_cancelled_record():
+    runner, _, _, _, repo = make()
+    cancel = threading.Event()
+    cancel.set()
+    rec = runner.execute(dataset(OUTPUT, OUTPUT), "exact_match", CONFIG, None, cancel=cancel)
+    assert rec.status == "cancelled" and len(rec.items) == 0
+    assert rec.summary.complete is False and rec.summary.n_not_run == 2
+    assert repo.get(rec.evaluation_id) is not None

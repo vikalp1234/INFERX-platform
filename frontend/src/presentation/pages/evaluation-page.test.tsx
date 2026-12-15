@@ -112,6 +112,21 @@ describe("Evaluation page", () => {
     expect(document.body.textContent).not.toContain(SENTINEL);
   });
 
+  it("keeps the pasted text when the server rejects the dataset, so it can be fixed and resent", async () => {
+    const api = evalApi([], { startEvaluationJob: vi.fn(() => Promise.reject(new ApiError("invalid_dataset", "line 2: not valid JSON", 422))) });
+    const user = userEvent.setup();
+    renderApp(api, "/evaluation");
+    await user.click(await screen.findByLabelText("Paste my own dataset"));
+    await user.click(screen.getByLabelText("Dataset (JSON Lines)"));
+    await user.paste(`{"prompt":"${SENTINEL}","reference":"x"}`);
+    await user.type(screen.getByLabelText("Dataset name"), "mine");
+    await user.type(screen.getByLabelText("Dataset source"), "unit test");
+    await user.type(screen.getByLabelText("Dataset licence"), "test-only");
+    await user.click(screen.getByRole("button", { name: "Run evaluation" }));
+    expect(await screen.findByText("line 2: not valid JSON")).toBeInTheDocument();
+    expect(screen.getByLabelText("Dataset (JSON Lines)")).toHaveValue(`{"prompt":"${SENTINEL}","reference":"x"}`);
+  });
+
   it("does not start until the pasted dataset has a name, source and licence", async () => {
     const api = evalApi([], { startEvaluationJob: vi.fn(() => Promise.resolve(job())) });
     const user = userEvent.setup();

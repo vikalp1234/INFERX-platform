@@ -70,9 +70,15 @@ export function EvaluationForm({ running, progress, elapsedSeconds, onCancel, di
     setProblems(found);
     if (found.length > 0) return;
     onSubmit(req);
-    // The pasted text has gone to the port; the page keeps no copy of it.
-    setDataset("");
   };
+
+  // Once the server has accepted the job the page keeps no copy of the pasted text. Until then it
+  // stays, so a rejected dataset (for example a line number to fix) can be corrected and resent.
+  const [wasRunning, setWasRunning] = useState(running);
+  if (running !== wasRunning) {
+    setWasRunning(running);
+    if (running) setDataset("");
+  }
 
   const box = { borderColor: "var(--border)", background: "var(--surface)" } as const;
   return (
@@ -115,7 +121,7 @@ export function EvaluationForm({ running, progress, elapsedSeconds, onCancel, di
               </label>
               <textarea id={`${uid}-ds`} value={dataset} rows={5} onChange={(e) => setDataset(e.target.value)} aria-describedby={`${uid}-ds-hint`} className="rounded border p-2 font-mono text-sm" style={box} />
               <span id={`${uid}-ds-hint`} className="text-xs">
-                One JSON object per line with string fields &quot;prompt&quot; and &quot;reference&quot;. Up to the server&apos;s item and size limits. Sent once, then cleared from this page.
+                One JSON object per line with string fields &quot;prompt&quot; and &quot;reference&quot;. Up to the server&apos;s item and size limits. Sent once; cleared from this page when the server accepts it.
               </span>
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
