@@ -146,6 +146,7 @@ describe("run", () => {
     expect(screen.getByText(/28 characters/)).toBeInTheDocument();
     await user.click(runButton());
     expect(api.startExperimentRun).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter the prompt text to repeat.")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Prompt text to repeat"), PROMPT);
     await user.click(runButton());
     expect(api.startExperimentRun).toHaveBeenCalledWith("exp-1", PROMPT);

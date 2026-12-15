@@ -40,6 +40,7 @@ function RunState({ run }: { run: ExperimentRun }) {
 export function ExperimentRunPanel({ experiment, runner, disabledReason }: Props) {
   const id = useId();
   const [prompt, setPrompt] = useState("");
+  const [missing, setMissing] = useState(false);
   const needsPrompt = experiment?.kind === "repeat";
   const blocked = disabledReason !== null || runner.isActive;
 
@@ -47,7 +48,11 @@ export function ExperimentRunPanel({ experiment, runner, disabledReason }: Props
     event.preventDefault();
     if (experiment === null || blocked) return;
     const text = needsPrompt ? prompt : null;
-    if (needsPrompt && prompt.trim() === "") return;
+    if (needsPrompt && prompt.trim() === "") {
+      setMissing(true);
+      return;
+    }
+    setMissing(false);
     setPrompt("");
     runner.start(experiment.experimentId, text);
   };
@@ -73,6 +78,11 @@ export function ExperimentRunPanel({ experiment, runner, disabledReason }: Props
           ) : (
             <p className="m-0 text-sm">Sweep prompts are rebuilt from a synthetic recipe with the loaded model’s tokenizer.</p>
           )}
+          {missing ? (
+            <p role="alert" className="m-0 rounded p-3" style={{ background: "var(--err-bg)", color: "var(--err-fg)" }}>
+              Enter the prompt text to repeat.
+            </p>
+          ) : null}
           {disabledReason ? <p className="m-0 text-sm">{disabledReason}</p> : null}
           <div>
             <button type="submit" disabled={blocked} className="rounded border px-4 py-2 font-medium disabled:opacity-60" style={{ borderColor: "var(--border)" }}>
