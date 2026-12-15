@@ -186,6 +186,18 @@ describe("Running a benchmark as a job", () => {
     expect(screen.queryByText(/Running benchmark…/)).not.toBeInTheDocument();
     expect(runButton()).toBeEnabled();
   });
+  it("lets the user start again after the job vanished (a click must start a new job, not just look enabled)", async () => {
+    const user = userEvent.setup();
+    const { api, state } = jobApi([]);
+    renderApp(api, "/benchmarks");
+    await fill(user);
+    await user.click(runButton());
+    await screen.findByText(/Running benchmark…/);
+    state.job = null;
+    await screen.findByText(/no longer available/i, {}, { timeout: 4000 });
+    await user.click(runButton());
+    await waitFor(() => expect(api.startBenchmarkJob).toHaveBeenCalledTimes(2));
+  });
   it.each([
     [409, "model_not_loaded", "model is not loaded"],
     [422, "invalid_request", "label is invalid"],
