@@ -15,6 +15,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from app.application.dto.benchmark_job import JobStatus, JobView
+from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.domain.exceptions import (
@@ -65,7 +66,9 @@ class BenchmarkJobs:
         max_retained: int = 20,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         slot: ExclusiveJobSlot | None = None,
+        metrics: MetricsPort | None = None,
     ) -> None:
+        self._metrics: MetricsPort = metrics or NoopMetrics()
         self._slot = slot or ExclusiveJobSlot()
         self._runner = runner
         self._max_retained = max_retained
@@ -182,6 +185,7 @@ class BenchmarkJobs:
             # terminal status can always start the next job.
             self._slot.release()
             job.status = final
+            self._metrics.increment("jobs_total", {"kind": "benchmark", "status": final})
             job.done.set()
             with self._lock:
                 self._evict()

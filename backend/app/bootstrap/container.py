@@ -17,6 +17,7 @@ from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlche
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.evaluation_repository import EvaluationRepository
 from app.application.ports.outbound.experiment_repository import ExperimentRepository
+from app.application.ports.outbound.metrics import MetricsPort, MetricsReaderPort
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.resource_probe import ResourceProbePort
 from app.application.ports.outbound.run_repository import RunRepository
@@ -52,6 +53,7 @@ from app.application.use_cases.unload_model import UnloadModel
 from app.domain.models.lifecycle import ModelState
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.database.engine import build_engine, build_session_factory
+from app.infrastructure.observability.metrics import InMemoryMetrics
 from app.infrastructure.runtime.psutil_resource_probe import PsutilResourceProbe
 from app.infrastructure.runtime.system_environment_probe import SystemEnvironmentProbe
 
@@ -91,6 +93,8 @@ class Container:
     evaluation_history: EvaluationHistory
     compare_evaluations: CompareEvaluations
     export_evaluation: ExportEvaluation
+    metrics: MetricsPort
+    metrics_reader: MetricsReaderPort
     dispose: Callable[[], None] = _noop
 
     def shutdown(self, grace_s: float) -> None:
@@ -162,19 +166,22 @@ def build_container(
         benchmark_repository = benchmark_repository or SqlAlchemyBenchmarkRepository(sessions)
         experiment_repository = experiment_repository or SqlAlchemyExperimentRepository(sessions)
         evaluation_repository = evaluation_repository or SqlAlchemyEvaluationRepository(sessions)
+    registry = InMemoryMetrics(settings.event_buffer_size)
     recorder = RunRecorder(
         run_repository,
         SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version),
         settings.to_model_spec(),
+        metrics=registry,
     )
     limits = settings.to_input_limits()
-    gate = RequestGate(settings.to_gate_config())
+    gate = RequestGate(settings.to_gate_config(), metrics=registry)
     guard = CapabilityGuard(execution)
     lifecycle = ModelLifecycleService(
         execution,
         settings.to_model_spec(),
         load_timeout_s=settings.model_load_timeout_s,
         unload_timeout_s=settings.model_unload_timeout_s,
+        metrics=registry,
     )
     probe = SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version)
     resource_probe = resource_probe or PsutilResourceProbe()
@@ -188,6 +195,7 @@ def build_container(
         settings.to_model_spec(),
         sampler=ResourceSampler(resource_probe, settings.resource_sample_interval_ms),
         guard=guard,
+        metrics=registry,
     )
     slot = ExclusiveJobSlot()
     run_evaluation = RunEvaluation(
@@ -199,6 +207,7 @@ def build_container(
         probe,
         settings.to_model_spec(),
         guard=guard,
+        metrics=registry,
     )
     experiment_runs: ExperimentRuns  # assigned below; the catalog only needs its is_active
     experiment_catalog = ExperimentCatalog(
@@ -216,6 +225,7 @@ def build_container(
         limits,
         slot,
         guard=guard,
+        metrics=registry,
     )
     return Container(
         settings=settings,
@@ -237,15 +247,17 @@ def build_container(
         benchmark_history=BenchmarkHistory(benchmark_repository),
         compare_benchmarks=CompareBenchmarks(benchmark_repository),
         export_benchmark=ExportBenchmark(benchmark_repository),
-        benchmark_jobs=BenchmarkJobs(run_benchmark, slot=slot),
+        benchmark_jobs=BenchmarkJobs(run_benchmark, slot=slot, metrics=registry),
         get_resource_snapshot=GetResourceSnapshot(resource_probe),
         experiment_catalog=experiment_catalog,
         experiment_runs=experiment_runs,
         get_experiment_results=GetExperimentResults(experiment_repository, benchmark_repository),
         run_evaluation=run_evaluation,
-        evaluation_jobs=EvaluationJobs(run_evaluation, slot=slot),
+        evaluation_jobs=EvaluationJobs(run_evaluation, slot=slot, metrics=registry),
         evaluation_history=EvaluationHistory(evaluation_repository),
         compare_evaluations=CompareEvaluations(evaluation_repository),
         export_evaluation=ExportEvaluation(evaluation_repository),
+        metrics=registry,
+        metrics_reader=registry,
         dispose=dispose,
     )

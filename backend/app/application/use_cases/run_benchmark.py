@@ -18,8 +18,10 @@ from app.application.dto.experiment_tag import ExperimentTag
 from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.environment_probe import EnvironmentProbePort
+from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.services.capability_guard import CapabilityGuard
+from app.application.services.metric_labels import record_inference
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.services.resource_sampler import ResourceSampler, SamplingWindow
@@ -73,7 +75,9 @@ class RunBenchmark:
         id_factory: Callable[[], str] = lambda: uuid.uuid4().hex,
         sampler: ResourceSampler | None = None,
         guard: CapabilityGuard | None = None,
+        metrics: MetricsPort | None = None,
     ) -> None:
+        self._metrics: MetricsPort = metrics or NoopMetrics()
         self._guard = guard
         self._execution = execution
         self._limits = limits
@@ -85,6 +89,18 @@ class RunBenchmark:
         self._clock = clock
         self._id_factory = id_factory
         self._sampler = sampler
+
+    def _count_run(self, result: GenerationResult) -> None:
+        t = result.timings
+        record_inference(
+            self._metrics,
+            "benchmark_run",
+            "completed",
+            None,
+            t.ttft_ms if t else None,
+            t.total_ms if t else None,
+            result.output_tokens,
+        )
 
     def _sampling(self) -> AbstractContextManager[SamplingWindow | None]:
         return self._sampler.measure() if self._sampler is not None else nullcontext(None)
@@ -142,15 +158,16 @@ class RunBenchmark:
                             if cancel is not None and cancel.is_set():
                                 cancelled = True
                                 break
-                            observations.append(
-                                _observation(index, self._execution.generate(prompt, config))
-                            )
+                            result = self._execution.generate(prompt, config)
+                            observations.append(_observation(index, result))
+                            self._count_run(result)
                             if on_progress is not None:
                                 on_progress(index + 1, measured_runs)
             except ModelNotLoadedError:
                 raise
             except Exception as exc:
                 error_code = getattr(exc, "code", "internal_error")
+                record_inference(self._metrics, "benchmark_run", "failed", error_code)
                 logger.error("benchmark_failed", extra={"error_type": type(exc).__name__})
             sampling = self._sampler is not None and self._sampler.enabled
             record = BenchmarkRecord(

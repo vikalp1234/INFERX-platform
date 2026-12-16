@@ -6,7 +6,9 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from app.application.ports.outbound.environment_probe import EnvironmentProbePort
+from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.ports.outbound.run_repository import RunRepository
+from app.application.services.metric_labels import record_inference
 from app.domain.inference.generation import GenerationConfig, GenerationResult
 from app.domain.inference.run_record import InferenceRunRecord
 from app.domain.models.model_spec import ModelSpec
@@ -24,7 +26,9 @@ class RunRecorder:
         probe: EnvironmentProbePort,
         spec: ModelSpec,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        metrics: MetricsPort | None = None,
     ) -> None:
+        self._metrics: MetricsPort = metrics or NoopMetrics()
         self._repository = repository
         self._probe = probe
         self._spec = spec
@@ -59,6 +63,16 @@ class RunRecorder:
         result: GenerationResult | None,
         error_code: str | None,
     ) -> None:
+        timings = result.timings if result is not None else None
+        record_inference(
+            self._metrics,
+            kind,
+            status,
+            error_code,
+            timings.ttft_ms if timings else None,
+            timings.total_ms if timings else None,
+            result.output_tokens if result else None,
+        )
         try:
             self._repository.add(self._build(kind, request_id, config, status, result, error_code))
         except Exception as exc:

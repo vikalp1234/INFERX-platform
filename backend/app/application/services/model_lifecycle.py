@@ -12,9 +12,11 @@ a newer load attempt exists) so the process matches the ERROR state.
 
 import logging
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
+from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.domain.exceptions import (
     ModelBusyError,
@@ -45,7 +47,9 @@ class ModelLifecycleService:
         spec: ModelSpec,
         load_timeout_s: float | None = None,
         unload_timeout_s: float | None = None,
+        metrics: MetricsPort | None = None,
     ) -> None:
+        self._metrics: MetricsPort = metrics or NoopMetrics()
         self._execution = execution
         self._spec = spec
         self._load_timeout_s = load_timeout_s
@@ -77,6 +81,7 @@ class ModelLifecycleService:
             self._lifecycle.transition(ModelState.LOADING)
             self._attempt += 1
             attempt = self._attempt
+        started = time.monotonic()
         try:
             in_time = self._run_bounded(
                 lambda: self._execution.load(self._spec),
@@ -86,11 +91,14 @@ class ModelLifecycleService:
         except BaseException:
             with self._lock:
                 self._lifecycle.transition(ModelState.ERROR)
+            self._op_failed("load", "failed")
             raise
         if not in_time:
             with self._lock:
                 self._lifecycle.transition(ModelState.ERROR)
+            self._op_failed("load", "timeout")
             raise ModelLoadTimeoutError("model load timed out")
+        self._metrics.observe("model_load_ms", (time.monotonic() - started) * 1000)
         with self._lock:
             self._lifecycle.transition(ModelState.READY)
 
@@ -104,11 +112,13 @@ class ModelLifecycleService:
             if state in (ModelState.LOADING, ModelState.UNLOADING):
                 raise ModelLoadingError("model is changing state")
             self._lifecycle.transition(ModelState.UNLOADING)
+        started = time.monotonic()
         try:
             in_time = self._run_bounded(self._execution.unload, self._unload_timeout_s, None)
         except BaseException:
             with self._lock:
                 self._lifecycle.transition(ModelState.UNLOADED)
+            self._op_failed("unload", "failed")
             raise
         with self._lock:
             if in_time:
@@ -116,7 +126,12 @@ class ModelLifecycleService:
             else:
                 self._lifecycle.transition(ModelState.ERROR)
         if not in_time:
+            self._op_failed("unload", "timeout")
             raise ModelUnloadTimeoutError("model unload timed out")
+        self._metrics.observe("model_unload_ms", (time.monotonic() - started) * 1000)
+
+    def _op_failed(self, op: str, outcome: str) -> None:
+        self._metrics.increment("model_op_failures_total", {"op": op, "outcome": outcome})
 
     def _undo_stale_load(self, attempt: int) -> None:
         with self._lock:

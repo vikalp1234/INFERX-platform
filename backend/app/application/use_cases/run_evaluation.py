@@ -16,8 +16,10 @@ from datetime import UTC, datetime
 from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.environment_probe import EnvironmentProbePort
 from app.application.ports.outbound.evaluation_repository import EvaluationRepository
+from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.services.capability_guard import CapabilityGuard
+from app.application.services.metric_labels import record_inference, safe_error_code
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.use_cases.validation import validate_prompt
@@ -55,7 +57,9 @@ class RunEvaluation:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         id_factory: Callable[[], str] = lambda: uuid.uuid4().hex,
         guard: CapabilityGuard | None = None,
+        metrics: MetricsPort | None = None,
     ) -> None:
+        self._metrics: MetricsPort = metrics or NoopMetrics()
         self._execution = execution
         self._limits = limits
         self._gate = gate
@@ -97,6 +101,15 @@ class RunEvaluation:
             timings = result.timings
             if timings is None:
                 raise InferenceFailedError("generation returned no timings")
+            record_inference(
+                self._metrics,
+                "evaluation_item",
+                "completed",
+                None,
+                timings.ttft_ms,
+                timings.total_ms,
+                result.output_tokens,
+            )
             return ItemResult(
                 index=index,
                 status="scored",
@@ -112,10 +125,10 @@ class RunEvaluation:
             raise
         except Exception as exc:
             logger.error("evaluation_item_failed", extra={"error_type": type(exc).__name__})
-            raw = getattr(exc, "code", None)
             # Only INFERX's own string codes are recorded; a foreign exception's `code` may be
             # an int (urllib's HTTPError) or arbitrary text.
-            code = raw if isinstance(raw, str) and 0 < len(raw) <= 64 else "internal_error"
+            code = safe_error_code(getattr(exc, "code", None))
+            record_inference(self._metrics, "evaluation_item", "failed", code)
             return ItemResult(index, "failed", None, code, None, None, None, None, None)
 
     def execute(
