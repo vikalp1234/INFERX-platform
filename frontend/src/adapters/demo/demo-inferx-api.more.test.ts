@@ -152,3 +152,22 @@ describe("demo evaluations", () => {
     expect(file.content).toContain("Synthetic sample data");
   });
 });
+
+describe("demo observability", () => {
+  it("returns a labelled synthetic summary with the real shapes", async () => {
+    const s = await api.getObservabilitySummary();
+    expect(s.source).toBe("demo");
+    expect(s.counters.length).toBeGreaterThan(0);
+    expect(s.histograms[0]?.method).toBe("histogram_bucket_upper_bound");
+    expect(s.histograms.some((h) => h.p99.value === null && h.p99.reason === "insufficient_samples")).toBe(true);
+  });
+  it("returns demo failure events, newest first, honouring the limit", async () => {
+    const all = await api.listFailureEvents(200);
+    expect(all.source).toBe("demo");
+    expect(all.items.length).toBeGreaterThan(2);
+    for (let i = 1; i < all.items.length; i++) expect(all.items[i - 1]!.time.getTime()).toBeGreaterThanOrEqual(all.items[i]!.time.getTime());
+    const two = await api.listFailureEvents(2);
+    expect(two.items).toHaveLength(2);
+    expect(two.items[0]).toEqual(all.items[0]);
+  });
+});

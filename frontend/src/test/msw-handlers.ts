@@ -226,3 +226,39 @@ export const evaluationComparisonBody = {
   metrics: [{ metric: "score", n_a: 2, n_b: 3, mean_a: 0.5, mean_b: 1, delta: 0.5, delta_percent: 100 }],
   warnings: ["generation config differs"],
 };
+
+export const observabilitySummaryBody = {
+  started_at: "2026-12-16T08:00:00.500Z",
+  uptime_s: 125.5,
+  counters: [
+    { name: "http_requests_total", labels: { route: "/health", method: "GET", status_class: "2xx" }, value: 7 },
+    { name: "http_requests_total", labels: { route: "/v1/runs/{request_id}", method: "GET", status_class: "4xx" }, value: 1 },
+  ],
+  gauges: [{ name: "queue_waiting", labels: {}, value: 0 }],
+  histograms: [
+    {
+      name: "ttft_ms",
+      labels: { kind: "generate" },
+      count: 6,
+      sum: 300,
+      buckets: [
+        { le: 50, count: 5 },
+        { le: 100, count: 6 },
+      ],
+      p50: { value: 50, n: 6, required_n: 5, reason: null },
+      p95: { value: null, n: 6, required_n: 20, reason: "insufficient_samples" },
+      p99: { value: null, n: 6, required_n: 100, reason: "insufficient_samples" },
+      method: "histogram_bucket_upper_bound",
+    },
+  ],
+  internal_errors: 0,
+};
+
+export const failureEventsBody = {
+  items: [
+    { time: "2026-12-16T08:01:00.250Z", request_id: "rid-1", route: "/v1/runs/{request_id}", method: "GET", status: 404, error_code: "run_not_found", duration_ms: 1.5 },
+    { time: "2026-12-16T08:00:30Z", request_id: "rid-0", route: "unmatched", method: "GET", status: 404, error_code: null, duration_ms: 0.4 },
+  ],
+  dropped: 3,
+  capacity: 200,
+};

@@ -26,6 +26,7 @@ import type {
   SampleDataset,
 } from "../../domain/evaluation";
 import type { Experiment, ExperimentPage, ExperimentPoint, ExperimentResults, ExperimentRun } from "../../domain/experiment";
+import type { FailureEvent, FailureEventPage, HistogramSeries, Labels, MetricSeries, ObservabilitySummary, Quantile } from "../../domain/observability";
 import type { SystemResources } from "../../domain/resources";
 import type { GenerationMetrics } from "../../domain/generation";
 import type { RunDetail, RunKind, RunPage, RunStatus, RunSummary } from "../../domain/run";
@@ -545,4 +546,72 @@ export function toSampleDatasets(data: unknown): SampleDataset[] {
       licence: str(r["licence"], "sample dataset"),
     };
   });
+}
+
+// ---- observability: only the documented fields are read; anything else is dropped ----
+
+const num0 = (v: unknown): number => (finite(v) ? v : 0);
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+function toLabels(v: unknown): Labels {
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(rec(v))) if (typeof val === "string") out[k] = val;
+  return out;
+}
+
+function toMetricSeries(v: unknown): MetricSeries {
+  const d = asRecord(v, "metric");
+  return { name: str(d["name"], "metric"), labels: toLabels(d["labels"]), value: num0(d["value"]) };
+}
+
+function toQuantile(v: unknown): Quantile {
+  const d = rec(v);
+  const reason = d["reason"] === "insufficient_samples" || d["reason"] === "above_range" ? d["reason"] : null;
+  return { value: numOrNull(d["value"]), n: num0(d["n"]), requiredN: num0(d["required_n"]), reason };
+}
+
+function toHistogramSeries(v: unknown): HistogramSeries {
+  const d = asRecord(v, "histogram");
+  return {
+    name: str(d["name"], "histogram"),
+    labels: toLabels(d["labels"]),
+    count: num0(d["count"]),
+    sum: num0(d["sum"]),
+    buckets: arr(d["buckets"]).map((b) => ({ le: num0(rec(b)["le"]), count: num0(rec(b)["count"]) })),
+    p50: toQuantile(d["p50"]),
+    p95: toQuantile(d["p95"]),
+    p99: toQuantile(d["p99"]),
+    method: typeof d["method"] === "string" ? d["method"] : "",
+  };
+}
+
+export function toObservabilitySummary(data: unknown): ObservabilitySummary {
+  const d = asRecord(data, "observability summary");
+  return {
+    startedAt: new Date(str(d["started_at"], "observability summary")),
+    uptimeS: num0(d["uptime_s"]),
+    counters: arr(d["counters"]).map(toMetricSeries),
+    gauges: arr(d["gauges"]).map(toMetricSeries),
+    histograms: arr(d["histograms"]).map(toHistogramSeries),
+    internalErrors: num0(d["internal_errors"]),
+    source: "live",
+  };
+}
+
+function toFailureEvent(v: unknown): FailureEvent {
+  const d = asRecord(v, "failure event");
+  return {
+    time: new Date(str(d["time"], "failure event")),
+    requestId: str(d["request_id"], "failure event"),
+    route: str(d["route"], "failure event"),
+    method: str(d["method"], "failure event"),
+    status: num0(d["status"]),
+    errorCode: strOrNull(d["error_code"]),
+    durationMs: num0(d["duration_ms"]),
+  };
+}
+
+export function toFailureEventPage(data: unknown): FailureEventPage {
+  const d = asRecord(data, "failure events");
+  return { items: arr(d["items"]).map(toFailureEvent), dropped: num0(d["dropped"]), capacity: num0(d["capacity"]), source: "live" };
 }
