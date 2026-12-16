@@ -59,6 +59,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               </NavLink>
             </li>
             <li>
+              <NavLink to="/observability" className={linkClass}>
+                Observability
+              </NavLink>
+            </li>
+            <li>
               <NavLink to="/experiments" className={linkClass}>
                 Experiments
               </NavLink>

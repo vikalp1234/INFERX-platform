@@ -14,6 +14,7 @@ const ROUTES = [
   ["/visualizer", "Inference visualizer"],
   ["/benchmarks", "Benchmark Lab"],
   ["/evaluation", "Evaluation"],
+  ["/observability", "Observability"],
   ["/experiments", "Experiments"],
   ["/registry", "Model registry"],
 ] as const;
@@ -26,6 +27,8 @@ const failing = () => {
     listBenchmarks: vi.fn(reject),
     listExperiments: vi.fn(reject),
     listEvaluations: vi.fn(reject),
+    getObservabilitySummary: vi.fn(reject),
+    listFailureEvents: vi.fn(reject),
     getBenchmark: vi.fn(reject),
   });
 };
@@ -62,10 +65,10 @@ describe.each(ROUTES)("route %s", (path, heading) => {
 });
 
 describe("navigation", () => {
-  it("lists exactly the seven real pages in order and marks the current one", async () => {
+  it("lists exactly the eight real pages in order and marks the current one", async () => {
     renderApp(makeApi(), "/benchmarks");
     const nav = screen.getByRole("navigation", { name: /main/i });
-    expect(Array.from(nav.querySelectorAll("a")).map((a) => a.textContent)).toEqual(["Overview", "Playground", "Visualizer", "Benchmarks", "Evaluation", "Experiments", "Model registry"]);
+    expect(Array.from(nav.querySelectorAll("a")).map((a) => a.textContent)).toEqual(["Overview", "Playground", "Visualizer", "Benchmarks", "Evaluation", "Observability", "Experiments", "Model registry"]);
     expect(screen.getByRole("link", { name: "Benchmarks" })).toHaveAttribute("aria-current", "page");
   });
   it("moves focus to main after navigating (useEffect focus on route change)", async () => {
