@@ -1,46 +1,348 @@
 @import "tailwindcss";
 
+/*
+ * INFERX theme: deep navy with violet, blue and pink neon accents.
+ * Dark only. Every colour pair used for text is checked for WCAG AA contrast
+ * (see docs/frontend.md, "Theme and motion"). All motion stops under
+ * prefers-reduced-motion.
+ */
 :root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --fg: #111827;
-  --muted: #4b5563;
-  --surface: #f3f4f6;
-  --border: #d1d5db;
-  --accent: #1d4ed8;
-  --warn-bg: #fef3c7;
-  --warn-fg: #78350f;
-  --err-bg: #fee2e2;
-  --err-fg: #7f1d1d;
-  --ok-bg: #dcfce7;
-  --ok-fg: #14532d;
+  color-scheme: dark;
+  --bg: #070a1f;
+  --bg-2: #0d1033;
+  --fg: #eef0ff;
+  --muted: #b4b9dc;
+  --surface: #141847;
+  --border: #5b61b8;
+  --accent: #b9a8ff;
+  --accent-2: #7dd3fc;
+  --accent-3: #f0abfc;
+  --glow: rgba(139, 112, 255, 0.35);
+  --grad-primary: linear-gradient(135deg, #5b4bdb 0%, #8a3fd8 55%, #b02aa8 100%);
+  --warn-bg: #3d2a06;
+  --warn-fg: #fde68a;
+  --err-bg: #4a0f1c;
+  --err-fg: #fecdd3;
+  --ok-bg: #063d2e;
+  --ok-fg: #a7f3d0;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b1220;
-    --fg: #e5e7eb;
-    --muted: #9ca3af;
-    --surface: #111a2e;
-    --border: #334155;
-    --accent: #93c5fd;
-    --warn-bg: #422006;
-    --warn-fg: #fde68a;
-    --err-bg: #450a0a;
-    --err-fg: #fecaca;
-    --ok-bg: #052e16;
-    --ok-fg: #bbf7d0;
-  }
+html {
+  background: var(--bg);
 }
 
 body {
   margin: 0;
-  background: var(--bg);
+  min-height: 100vh;
+  background:
+    radial-gradient(1100px 600px at 12% -10%, rgba(99, 70, 255, 0.28), transparent 60%),
+    radial-gradient(900px 520px at 100% 0%, rgba(214, 62, 190, 0.2), transparent 60%),
+    radial-gradient(900px 600px at 50% 120%, rgba(40, 130, 255, 0.16), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
   color: var(--fg);
-  font-family: system-ui, sans-serif;
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* A slow drifting glow behind everything. Decorative only. */
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  width: 46vmax;
+  height: 46vmax;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.4;
+  pointer-events: none;
+}
+body::before {
+  top: -14vmax;
+  left: -10vmax;
+  background: radial-gradient(circle, #5b4bdb, transparent 65%);
+  animation: drift-a 26s ease-in-out infinite alternate;
+}
+body::after {
+  right: -14vmax;
+  bottom: -16vmax;
+  background: radial-gradient(circle, #b02aa8, transparent 65%);
+  animation: drift-b 32s ease-in-out infinite alternate;
+}
+
+a {
+  color: var(--accent);
 }
 
 :focus-visible {
-  outline: 3px solid var(--accent);
+  outline: 3px solid var(--accent-2);
   outline-offset: 2px;
+  box-shadow: 0 0 0 5px rgba(125, 211, 252, 0.25);
+}
+
+/* <main> is only a programmatic focus target after navigation (not interactive): no ring around the whole page. */
+main:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* Header and navigation */
+header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: rgba(10, 12, 40, 0.72);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(139, 112, 255, 0.35);
+  box-shadow: 0 8px 30px rgba(10, 8, 40, 0.5);
+}
+header > span {
+  font-size: 1.35rem;
+  letter-spacing: 0.04em;
+  background: linear-gradient(90deg, #c4b5fd, #7dd3fc 55%, #f0abfc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+header > span::before {
+  content: "";
+  display: inline-block;
+  width: 0.62em;
+  height: 0.62em;
+  margin-right: 0.5em;
+  border-radius: 0.2em;
+  background: var(--grad-primary);
+  box-shadow: 0 0 14px 2px var(--glow);
+  transform: rotate(45deg);
+  animation: pulse-glow 3.4s ease-in-out infinite;
+}
+nav a {
+  color: var(--muted);
+  text-decoration: none;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+nav a:hover {
+  color: var(--fg);
+  background: rgba(139, 112, 255, 0.16);
+}
+nav a[aria-current="page"] {
+  color: #fff;
+  text-decoration: none;
+  background: var(--grad-primary);
+  box-shadow: 0 0 18px var(--glow);
+}
+
+/* Page content enters with a soft rise on every navigation */
+main > * {
+  animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+main > *:nth-child(2) {
+  animation-delay: 0.06s;
+}
+main > *:nth-child(3) {
+  animation-delay: 0.12s;
+}
+main > *:nth-child(n + 4) {
+  animation-delay: 0.18s;
+}
+
+main h1 {
+  background: linear-gradient(90deg, #d8ccff 0%, #8fd8ff 55%, #f5b8ff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  letter-spacing: -0.01em;
+}
+main h2,
+main h3 {
+  color: var(--fg);
+}
+
+/* Glass cards: any bordered box that is not a control */
+main section.rounded.border,
+main div.rounded.border,
+main article.rounded.border,
+main fieldset.rounded.border,
+main form.rounded.border {
+  background: linear-gradient(150deg, rgba(34, 38, 100, 0.62), rgba(16, 18, 58, 0.62));
+  backdrop-filter: blur(10px);
+  border-color: rgba(139, 112, 255, 0.45) !important;
+  box-shadow:
+    0 10px 30px rgba(6, 6, 30, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 0.9rem;
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+main section.rounded.border:hover,
+main div.rounded.border:hover,
+main article.rounded.border:hover {
+  transform: translateY(-2px);
+  border-color: rgba(185, 168, 255, 0.85) !important;
+  box-shadow:
+    0 14px 36px rgba(6, 6, 30, 0.6),
+    0 0 26px var(--glow);
+}
+
+/* Buttons */
+main button.rounded {
+  color: var(--fg);
+  background: rgba(30, 34, 96, 0.7);
+  border-color: rgba(139, 112, 255, 0.6) !important;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    background 0.18s ease;
+}
+main button.rounded:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: rgba(60, 54, 160, 0.8);
+  box-shadow: 0 0 20px var(--glow);
+}
+main button.rounded:active:not(:disabled) {
+  transform: translateY(0);
+}
+main button[type="submit"].rounded {
+  color: #fff;
+  background: var(--grad-primary);
+  border-color: transparent !important;
+  box-shadow: 0 6px 22px rgba(120, 60, 220, 0.45);
+}
+main button[type="submit"].rounded:hover:not(:disabled) {
+  background: var(--grad-primary);
+  box-shadow:
+    0 8px 28px rgba(150, 70, 230, 0.6),
+    0 0 24px rgba(240, 171, 252, 0.35);
+}
+main button:disabled {
+  cursor: not-allowed;
+}
+
+/* Form controls */
+main input:not([type="checkbox"]):not([type="radio"]),
+main select,
+main textarea {
+  color: var(--fg);
+  background: rgba(8, 10, 36, 0.8);
+  border-color: var(--border) !important;
+  border-radius: 0.6rem;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+main input:not([type="checkbox"]):not([type="radio"]):hover:not(:disabled),
+main select:hover:not(:disabled),
+main textarea:hover:not(:disabled) {
+  border-color: var(--accent) !important;
+}
+main input:focus-visible,
+main select:focus-visible,
+main textarea:focus-visible {
+  box-shadow: 0 0 0 4px rgba(125, 211, 252, 0.28);
+}
+main input[type="checkbox"],
+main input[type="radio"] {
+  accent-color: #8a6bff;
+}
+
+/* Tables */
+main table {
+  border-collapse: collapse;
+}
+main th {
+  color: var(--accent);
+  letter-spacing: 0.02em;
+}
+main td,
+main th {
+  border-color: rgba(139, 112, 255, 0.3) !important;
+}
+main tbody tr {
+  transition: background 0.15s ease;
+}
+main tbody tr:hover {
+  background: rgba(139, 112, 255, 0.1);
+}
+
+main code,
+main pre {
+  background: rgba(8, 10, 36, 0.7);
+  border-radius: 0.4rem;
+  color: #d8ccff;
+}
+
+/* Status badges glow with their state */
+span[data-state="ready"] {
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.45);
+  animation: pulse-ok 2.8s ease-in-out infinite;
+}
+span[data-state="error"] {
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.5);
+}
+span[data-state="loading"],
+span[data-state="unloading"] {
+  animation: shimmer 1.6s linear infinite;
+  background-image: linear-gradient(
+    100deg,
+    transparent 30%,
+    rgba(185, 168, 255, 0.3) 50%,
+    transparent 70%
+  );
+  background-size: 200% 100%;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes drift-a {
+  to {
+    transform: translate(12vmax, 8vmax) scale(1.15);
+  }
+}
+@keyframes drift-b {
+  to {
+    transform: translate(-10vmax, -9vmax) scale(1.1);
+  }
+}
+@keyframes pulse-glow {
+  50% {
+    box-shadow: 0 0 22px 5px rgba(160, 120, 255, 0.55);
+  }
+}
+@keyframes pulse-ok {
+  50% {
+    box-shadow: 0 0 22px rgba(52, 211, 153, 0.7);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  main > * {
+    opacity: 1;
+  }
 }
