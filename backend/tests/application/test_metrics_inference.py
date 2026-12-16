@@ -162,7 +162,7 @@ def test_no_label_or_event_contains_prompt_dataset_or_output_text():
     assert MARKER not in m.everything()
 
 
-@pytest.mark.parametrize("path", ["generate", "stream", "evaluation", "gate"])
+@pytest.mark.parametrize("path", ["generate", "stream", "benchmark", "evaluation", "gate"])
 def test_a_failing_registry_never_changes_behaviour(path, monkeypatch):
     m = InMemoryMetrics(10)
     monkeypatch.setattr(m, "_validate", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
@@ -174,6 +174,12 @@ def test_a_failing_registry_never_changes_behaviour(path, monkeypatch):
     elif path == "stream":
         items = list(StreamGeneration(fake, LIMITS, gate, lifecycle, rec).execute("hi", CONFIG))
         assert items
+    elif path == "benchmark":
+        bench = RunBenchmark(
+            fake, LIMITS, gate, lifecycle, InMemoryBenchmarkRepository(),
+            FakeEnvironmentProbe(), SPEC, metrics=m,
+        )  # fmt: skip
+        assert bench.execute("hi", CONFIG, 0, 2, None).status == "completed"
     elif path == "evaluation":
         runner, *_ = make_eval(metrics=m)
         assert runner.execute(dataset("a"), "contains", EVAL_CONFIG, None).status == "completed"
