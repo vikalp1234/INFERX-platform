@@ -2,6 +2,7 @@ import json
 import logging
 
 from app.infrastructure.observability.logging import configure_logging
+from tests.bootstrap.test_api_benchmark_jobs import poll as poll_benchmark
 from tests.bootstrap.test_api_evaluations import jsonl, poll
 from tests.bootstrap.test_api_observability import make_client
 
@@ -25,6 +26,8 @@ def test_markers_never_appear_in_summary_events_or_logs(caplog):
                   "measured_runs": 1, "label": "marker-label"},
         )  # fmt: skip
         assert bench.status_code == 202
+        # the job holds the request gate until it ends; starting the next one earlier is a 429 race
+        poll_benchmark(client, bench.json()["job_id"], {"completed"})
         data = jsonl((f"{MARKER} question", f"{MARKER} answer"))
         ev = client.post(
             "/v1/evaluations/jobs",
