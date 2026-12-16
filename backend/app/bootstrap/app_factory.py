@@ -1,4 +1,5 @@
 import logging
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -26,6 +27,7 @@ from app.bootstrap.container import Container, build_container
 from app.domain.exceptions import InferxError, PersistenceUnavailableError
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.database.migrate import upgrade_to_head
+from app.infrastructure.observability.logging import configure_logging
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +38,8 @@ def create_app(container: Container | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # JSON logs with the request ID and an allow-list of fields (never prompt or output text).
+        configure_logging(container.settings.log_level, sys.stderr)
         if container.settings.db_auto_migrate:
             try:
                 upgrade_to_head(container.settings.database_url)
