@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import anyio.to_thread
 from fastapi import FastAPI
 
+from app.adapters.inbound.http.access_log import AccessLogMiddleware
 from app.adapters.inbound.http.benchmark_jobs import benchmark_jobs_router
 from app.adapters.inbound.http.benchmarks import benchmarks_router
 from app.adapters.inbound.http.body_limit import BodyLimitMiddleware
@@ -15,6 +16,7 @@ from app.adapters.inbound.http.experiments import experiments_router
 from app.adapters.inbound.http.generate import generate_router
 from app.adapters.inbound.http.health import health_router
 from app.adapters.inbound.http.model import model_router
+from app.adapters.inbound.http.observability import observability_router
 from app.adapters.inbound.http.request_id import RequestIdMiddleware
 from app.adapters.inbound.http.runs import runs_router
 from app.adapters.inbound.http.stream import stream_router
@@ -85,6 +87,7 @@ def create_app(container: Container | None = None) -> FastAPI:
         compare_evaluations=container.compare_evaluations,
         export_evaluation=container.export_evaluation,
         evaluation_limits=container.settings.to_evaluation_limits(),
+        get_observability=container.get_observability,
     )
     # Added last = outermost: the request ID is set before anything else runs.
     # A dataset upload is larger than any other body: only its route gets a larger cap
@@ -94,6 +97,8 @@ def create_app(container: Container | None = None) -> FastAPI:
         max_bytes=container.settings.max_body_bytes,
         overrides={"/v1/evaluations/jobs": container.settings.eval_max_dataset_bytes * 2 + 65536},
     )
+    # Between the body limit and the request ID: it sees the ID and also records 413s.
+    app.add_middleware(AccessLogMiddleware, metrics=container.metrics)
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     app.include_router(health_router)
@@ -108,4 +113,5 @@ def create_app(container: Container | None = None) -> FastAPI:
     app.include_router(experiments_router)
     app.include_router(evaluations_router)
     app.include_router(system_router)
+    app.include_router(observability_router)
     return app

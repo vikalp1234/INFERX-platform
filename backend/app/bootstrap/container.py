@@ -17,7 +17,7 @@ from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlche
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.evaluation_repository import EvaluationRepository
 from app.application.ports.outbound.experiment_repository import ExperimentRepository
-from app.application.ports.outbound.metrics import MetricsPort, MetricsReaderPort
+from app.application.ports.outbound.metrics import MetricsPort
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.resource_probe import ResourceProbePort
 from app.application.ports.outbound.run_repository import RunRepository
@@ -41,6 +41,7 @@ from app.application.use_cases.export_evaluation import ExportEvaluation
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_experiment_results import GetExperimentResults
 from app.application.use_cases.get_model_status import GetModelStatus
+from app.application.use_cases.get_observability import GetObservability
 from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.load_model import LoadModel
 from app.application.use_cases.model_control import ModelControl
@@ -94,7 +95,7 @@ class Container:
     compare_evaluations: CompareEvaluations
     export_evaluation: ExportEvaluation
     metrics: MetricsPort
-    metrics_reader: MetricsReaderPort
+    get_observability: GetObservability
     dispose: Callable[[], None] = _noop
 
     def shutdown(self, grace_s: float) -> None:
@@ -258,6 +259,6 @@ def build_container(
         compare_evaluations=CompareEvaluations(evaluation_repository),
         export_evaluation=ExportEvaluation(evaluation_repository),
         metrics=registry,
-        metrics_reader=registry,
+        get_observability=GetObservability(registry),
         dispose=dispose,
     )

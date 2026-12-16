@@ -19,6 +19,10 @@ ALLOWED_EXTRA = (
     "total_ms",
     "request_id",
     "finish_reason",
+    "route",
+    "method",
+    "status",
+    "duration_ms",
 )
 
 
