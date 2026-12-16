@@ -16,7 +16,7 @@ export function StateBadge({ state }: { state: ModelStatus["state"] }) {
   const bg = bad ? "var(--err-bg)" : good ? "var(--ok-bg)" : "var(--surface)";
   const fg = bad ? "var(--err-fg)" : good ? "var(--ok-fg)" : "var(--fg)";
   return (
-    <span className="rounded px-2 py-0.5 text-sm font-semibold" style={{ background: bg, color: fg }}>
+    <span data-state={state} className="rounded px-2 py-0.5 text-sm font-semibold" style={{ background: bg, color: fg }}>
       {LABEL[state]}
     </span>
   );

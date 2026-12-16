@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Changed
+- **Frontend theme.** A dark navy theme with violet, blue and pink accents: glass-style cards, gradient navigation and buttons, a gradient page title, and glowing model-state badges. Motion: a slow background glow, a soft rise on every page change, hover lift and glow on cards and buttons, a pulsing ready badge and a shimmer while the model loads or unloads. All motion stops under `prefers-reduced-motion`. The theme is dark only (the light theme is removed). No behaviour, API or data change; no new dependency.
+- The page `<main>` no longer draws a focus ring around the whole page after navigation (it is only a programmatic focus target).
+
 ## [2.2.1] - 2026-12-16
 
 Observability: in-process metrics, a bounded failure-event buffer, an access log line per request, two read-only routes and an Observability page. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Metrics are per server process and reset on restart. Evidence: [docs/v2.2.1-verification.md](docs/v2.2.1-verification.md); architecture: [docs/architecture/v2.2.1-observability.md](docs/architecture/v2.2.1-observability.md).
