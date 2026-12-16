@@ -20,6 +20,7 @@ from app.application.use_cases.export_evaluation import ExportEvaluation
 from app.application.use_cases.generate_text import GenerateText
 from app.application.use_cases.get_experiment_results import GetExperimentResults
 from app.application.use_cases.get_model_status import GetModelStatus
+from app.application.use_cases.get_observability import GetObservability
 from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.model_control import ModelControl
 from app.application.use_cases.run_benchmark import RunBenchmark
@@ -51,6 +52,7 @@ class ApiDependencies:
     compare_evaluations: CompareEvaluations
     export_evaluation: ExportEvaluation
     evaluation_limits: EvaluationLimits
+    get_observability: GetObservability
 
 
 def get_api_dependencies(request: Request) -> ApiDependencies:

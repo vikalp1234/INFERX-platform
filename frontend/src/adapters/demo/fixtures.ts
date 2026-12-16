@@ -8,6 +8,7 @@ import { PERCENTILE_METHOD, outlierCount, percentileResults } from "../../domain
 import type { BenchmarkMetricKey, BenchmarkObservation, BenchmarkRecord, MetricSummary, ResourceSummary } from "../../domain/benchmark";
 import type { EvaluationItem, EvaluationRecord, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
 import type { Experiment, ExperimentResults } from "../../domain/experiment";
+import type { FailureEvent, HistogramSeries, MetricSeries, ObservabilitySummary, Quantile } from "../../domain/observability";
 import type { SystemResources } from "../../domain/resources";
 import type { RunSummary } from "../../domain/run";
 
@@ -353,3 +354,63 @@ export const DEMO_EVALUATORS: EvaluatorInfo[] = [
 ];
 
 export const DEMO_SAMPLES: SampleDataset[] = [{ id: "sample-arithmetic-v1", name: "sample-arithmetic-v1", itemCount: 20, sha256: "d".repeat(64), source: "bundled synthetic sample", licence: "project-authored; same licence as this repository" }];
+
+// ---- observability: invented numbers for the demo mode; the page labels them as such ----
+
+const dq = (value: number | null, n: number, requiredN: number): Quantile => ({
+  value,
+  n,
+  requiredN,
+  reason: value === null ? "insufficient_samples" : null,
+});
+const dseries = (name: string, labels: Record<string, string>, value: number): MetricSeries => ({ name, labels, value });
+const dhist = (name: string, labels: Record<string, string>, count: number, p50: number, p95: number | null, p99: number | null): HistogramSeries => ({
+  name,
+  labels,
+  count,
+  sum: count * p50,
+  buckets: [
+    { le: p50, count: Math.ceil(count * 0.6) },
+    { le: p50 * 2, count },
+  ],
+  p50: dq(p50, count, 5),
+  p95: dq(p95, count, 20),
+  p99: dq(p99, count, 100),
+  method: "histogram_bucket_upper_bound",
+});
+
+export const DEMO_OBSERVABILITY: ObservabilitySummary = {
+  startedAt: new Date(Date.UTC(2026, 10, 1, 9, 0, 0)),
+  uptimeS: 5400,
+  counters: [
+    dseries("http_requests_total", { route: "/health", method: "GET", status_class: "2xx" }, 120),
+    dseries("http_requests_total", { route: "/v1/generate", method: "POST", status_class: "2xx" }, 38),
+    dseries("http_requests_total", { route: "/v1/generate", method: "POST", status_class: "4xx" }, 3),
+    dseries("http_requests_total", { route: "/v1/generate/stream", method: "POST", status_class: "2xx" }, 21),
+    dseries("http_requests_total", { route: "/v1/generate", method: "POST", status_class: "5xx" }, 1),
+    dseries("http_requests_total", { route: "unmatched", method: "GET", status_class: "4xx" }, 2),
+    dseries("inference_total", { kind: "generate", outcome: "completed", error_code: "none" }, 37),
+    dseries("inference_total", { kind: "generate", outcome: "failed", error_code: "inference_failed" }, 1),
+    dseries("inference_total", { kind: "stream", outcome: "completed", error_code: "none" }, 19),
+    dseries("inference_total", { kind: "stream", outcome: "cancelled", error_code: "none" }, 2),
+    dseries("requests_rejected_total", { reason: "full" }, 2),
+    dseries("jobs_total", { kind: "benchmark", status: "completed" }, 4),
+  ],
+  gauges: [dseries("queue_running", {}, 0), dseries("queue_waiting", {}, 0)],
+  histograms: [
+    dhist("http_request_duration_ms", { route: "/v1/generate" }, 42, 200, 500, null),
+    dhist("ttft_ms", { kind: "generate" }, 37, 100, 200, null),
+    dhist("ttft_ms", { kind: "stream" }, 19, 100, null, null),
+    dhist("total_ms", { kind: "generate" }, 37, 500, 1000, null),
+    dhist("queue_wait_ms", {}, 3, 20, null, null),
+  ],
+  internalErrors: 0,
+  source: "demo",
+};
+
+export const DEMO_FAILURE_EVENTS: FailureEvent[] = [
+  { time: new Date(Date.UTC(2026, 10, 1, 10, 25, 0)), requestId: "demo-req-4", route: "/v1/generate", method: "POST", status: 500, errorCode: "inference_failed", durationMs: 312.4 },
+  { time: new Date(Date.UTC(2026, 10, 1, 10, 12, 0)), requestId: "demo-req-3", route: "unmatched", method: "GET", status: 404, errorCode: "not_found", durationMs: 0.6 },
+  { time: new Date(Date.UTC(2026, 10, 1, 9, 50, 0)), requestId: "demo-req-2", route: "/v1/generate", method: "POST", status: 422, errorCode: "invalid_request", durationMs: 1.2 },
+  { time: new Date(Date.UTC(2026, 10, 1, 9, 31, 0)), requestId: "demo-req-1", route: "/v1/generate", method: "POST", status: 429, errorCode: "overloaded", durationMs: 0.9 },
+];

@@ -124,3 +124,11 @@ def test_evaluation_limit_defaults_and_bounds():
     for kwargs in ({"eval_max_items": 0}, {"eval_max_dataset_bytes": 10}):
         with pytest.raises(ValueError):
             Settings(_env_file=None, **kwargs)
+
+
+def test_event_buffer_size_default_and_bounds():
+    assert Settings(_env_file=None).event_buffer_size == 200
+    for size in (9, 2001):
+        with pytest.raises(ValueError):
+            Settings(_env_file=None, event_buffer_size=size)
+    assert Settings(_env_file=None, event_buffer_size=10).event_buffer_size == 10

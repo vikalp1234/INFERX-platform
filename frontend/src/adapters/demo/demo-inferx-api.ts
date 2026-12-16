@@ -8,8 +8,9 @@ import type { Experiment, ExperimentPage, ExperimentResults, ExperimentRun } fro
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
+import type { FailureEventPage, ObservabilitySummary } from "../../domain/observability";
 import type { SystemResources } from "../../domain/resources";
-import { DEMO_BENCHMARKS, DEMO_EVALUATIONS, DEMO_EVALUATORS, DEMO_SAMPLES, DEMO_EXPERIMENTS, DEMO_EXPERIMENT_RESULTS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, DEMO_SYSTEM_RESOURCES, demoOffsetsNs } from "./fixtures";
+import { DEMO_BENCHMARKS, DEMO_EVALUATIONS, DEMO_EVALUATORS, DEMO_FAILURE_EVENTS, DEMO_OBSERVABILITY, DEMO_SAMPLES, DEMO_EXPERIMENTS, DEMO_EXPERIMENT_RESULTS, DEMO_DATA_NOTICE, DEMO_RUNS, DEMO_STREAM_TEXT, DEMO_SYSTEM_RESOURCES, demoOffsetsNs } from "./fixtures";
 
 const STATUS: ModelStatus = {
   loaded: true,
@@ -193,6 +194,15 @@ export class DemoInferxApi implements InferxApi {
 
   getSystemResources(): Promise<SystemResources> {
     return Promise.resolve({ ...DEMO_SYSTEM_RESOURCES });
+  }
+
+  getObservabilitySummary(): Promise<ObservabilitySummary> {
+    return Promise.resolve({ ...DEMO_OBSERVABILITY });
+  }
+
+  listFailureEvents(limit: number): Promise<FailureEventPage> {
+    const items = [...DEMO_FAILURE_EVENTS].sort((a, b) => b.time.getTime() - a.time.getTime()).slice(0, limit);
+    return Promise.resolve({ items, dropped: 0, capacity: 200, source: "demo" });
   }
 
   private resultsFor(experimentId: string): ExperimentResults {

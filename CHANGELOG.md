@@ -4,6 +4,22 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-16
+
+Observability: in-process metrics, a bounded failure-event buffer, an access log line per request, two read-only routes and an Observability page. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Metrics are per server process and reset on restart. Evidence: [docs/v2.2.1-verification.md](docs/v2.2.1-verification.md); architecture: [docs/architecture/v2.2.1-observability.md](docs/architecture/v2.2.1-observability.md).
+
+### Added
+- **Metrics port and registry.** An application-owned `MetricsPort` (no-op default) is injected into the request gate, model lifecycle, run recorder, benchmark and evaluation use cases and the job services; `InMemoryMetrics` (infrastructure) implements it with a fixed catalogue, fixed-bucket histograms and a lock-protected registry. Closed label values outside their set, and more than 64 distinct `route` or `error_code` values, are stored as `other`. A registry failure is counted in `internal_errors` and never raised into a request.
+- **What is measured:** requests by route template, method and status class (`2xx|3xx|4xx|5xx|aborted`), request duration, queue depth (`queue_waiting`, `queue_running`), wait time and rejections (`full`, `wait_timeout`, `cancelled_while_queued`), model load and unload time and failures, inferences by kind and outcome with TTFT, total time and output tokens, and job outcomes. A stream is timed to its end; a client disconnect is `aborted`, not an error; an error event inside a stream is one failure event with its code.
+- **Failure events:** a ring buffer (`INFERX_EVENT_BUFFER_SIZE`, default 200, valid 10 to 2000) of failed requests (time, request ID, route template, method, status, error code, duration) with a `dropped` count.
+- **Access log:** one `http_request` line per request (`route` template or `unmatched`, `method`, `status`, `duration_ms`, `request_id`; WARNING for 5xx). The server now configures JSON logging on stderr at startup (it was configured only by the CLI before).
+- **Routes:** `GET /v1/observability/summary` and `GET /v1/observability/events?limit=` (1 to 200, default 50; `422 invalid_request` otherwise). Quantiles are the upper bound of the histogram bucket holding them, reported only at 5, 20 and 100 samples for p50, p95 and p99, else `null` with `insufficient_samples`; above the largest bucket is `null` with `above_range`.
+- **Observability page** (`/observability`): queue and model state, request counts and error rate, status table, errors by code, latency tables with "n/a (insufficient samples: n of m needed)" instead of a number, model load and unload, recent failures (text only), system resources, Refresh and an opt-in 5 s auto-refresh that pauses while the tab is hidden. Demo mode shows labelled fixtures and cannot auto-refresh.
+- No new dependency, no migration. Privacy: no prompt, dataset, reference or generated text, raw URL path, query string or header value enters a metric, label, event or INFERX log line (tested with marker strings across generate, stream, benchmark, evaluation, labels, headers, paths and query strings).
+
+### Not included
+No Prometheus `/metrics` endpoint, no OpenTelemetry traces, no persistence of metrics, no alerting, no multi-process aggregation (all `PLANNED`). Uvicorn's own access log still prints raw URL paths (see the security policy, section 16).
+
 ## [2.2.0] - 2026-12-15
 
 Evaluation: score the loaded model on a dataset with a deterministic evaluator, beside its latency. Protocol `inferx-eval-1`. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Observability (metrics and traces) is the later v2.2.1. Evidence: [docs/v2.2.0-verification.md](docs/v2.2.0-verification.md); protocol: [docs/evaluation-protocol.md](docs/evaluation-protocol.md); architecture: [docs/architecture/v2.2.0-evaluation.md](docs/architecture/v2.2.0-evaluation.md).

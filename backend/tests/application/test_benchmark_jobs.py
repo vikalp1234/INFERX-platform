@@ -26,7 +26,7 @@ SPEC = ModelSpec("HuggingFaceTB/SmolLM2-360M-Instruct", "a" * 40)
 CONFIG = GenerationConfig(max_new_tokens=3)
 
 
-def make(load=True, max_retained=20, sampler=None, **fake_kwargs):
+def make(load=True, max_retained=20, sampler=None, metrics=None, **fake_kwargs):
     fake = FakeModelExecution(**fake_kwargs)
     lifecycle = ModelLifecycleService(fake, SPEC)
     if load:
@@ -43,7 +43,7 @@ def make(load=True, max_retained=20, sampler=None, **fake_kwargs):
         SPEC,
         sampler=sampler,
     )
-    return BenchmarkJobs(runner, max_retained), fake, lifecycle, gate, repo
+    return BenchmarkJobs(runner, max_retained, metrics=metrics), fake, lifecycle, gate, repo
 
 
 def wait_for(jobs, job_id, statuses, timeout=5.0):

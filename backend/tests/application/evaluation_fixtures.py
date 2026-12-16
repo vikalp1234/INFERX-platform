@@ -21,7 +21,7 @@ def dataset(*references: str, prompt: str = "q") -> Dataset:
     return Dataset(DatasetProvenance("ds", "unit test", "test-only", "c" * 64, len(items)), items)
 
 
-def make(fake=None, load=True, guarded=True, **fake_kwargs):
+def make(fake=None, load=True, guarded=True, metrics=None, **fake_kwargs):
     fake = fake or FakeModelExecution(**fake_kwargs)
     lifecycle = ModelLifecycleService(fake, SPEC)
     if load:
@@ -37,5 +37,6 @@ def make(fake=None, load=True, guarded=True, **fake_kwargs):
         FakeEnvironmentProbe(),
         SPEC,
         guard=CapabilityGuard(fake) if guarded else None,
+        metrics=metrics,
     )
     return runner, fake, lifecycle, gate, repo

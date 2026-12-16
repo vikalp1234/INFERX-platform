@@ -8,6 +8,7 @@ const PlaygroundPage = lazy(() => import("../presentation/pages/PlaygroundPage")
 const VisualizerPage = lazy(() => import("../presentation/pages/VisualizerPage").then((m) => ({ default: m.VisualizerPage })));
 const ExperimentsPage = lazy(() => import("../presentation/pages/ExperimentsPage").then((m) => ({ default: m.ExperimentsPage })));
 const EvaluationPage = lazy(() => import("../presentation/pages/EvaluationPage").then((m) => ({ default: m.EvaluationPage })));
+const ObservabilityPage = lazy(() => import("../presentation/pages/ObservabilityPage").then((m) => ({ default: m.ObservabilityPage })));
 const BenchmarkPage = lazy(() => import("../presentation/pages/BenchmarkPage").then((m) => ({ default: m.BenchmarkPage })));
 
 function Loading() {
@@ -27,6 +28,7 @@ export function AppRoutes() {
         <Route path="/visualizer" element={<VisualizerPage />} />
         <Route path="/benchmarks" element={<BenchmarkPage />} />
         <Route path="/evaluation" element={<EvaluationPage />} />
+        <Route path="/observability" element={<ObservabilityPage />} />
         <Route path="/experiments" element={<ExperimentsPage />} />
         <Route path="/registry" element={<RegistryPage />} />
         <Route path="*" element={<NotFoundPage />} />

@@ -98,6 +98,23 @@ Protocol and meaning of scores: [evaluation-protocol.md](evaluation-protocol.md)
 
 Errors: `422 invalid_dataset` (malformed dataset; message has a line number and fixed text, never content), `422 invalid_request` (unknown evaluator, bad config), `422 evaluations_not_comparable` (different dataset or evaluator version, or an incomplete record), `404 evaluation_not_found`, `404 evaluation_job_not_found`, plus the usual `unsupported_capability` and `429 overloaded` (one job of any kind at a time). The body cap for `POST /v1/evaluations/jobs` is `2 x INFERX_EVAL_MAX_DATASET_BYTES + 65536` (413 `payload_too_large` above it); every other route keeps `INFERX_MAX_BODY_BYTES`. Settings: `INFERX_EVAL_MAX_ITEMS` (100) and `INFERX_EVAL_MAX_DATASET_BYTES` (1048576).
 
+## Observability (v2.2.1)
+
+Process-local metrics for local or trusted use (no authentication). Everything resets when the server restarts and is not persisted. Nothing here contains a prompt, dataset, reference or generated text: only counts, timings and closed or templated labels. Design: [architecture](architecture/v2.2.1-observability.md).
+
+| Route | Purpose |
+|---|---|
+| `GET /v1/observability/summary` | `{started_at, uptime_s, counters: [{name, labels, value}], gauges: [...], histograms: [{name, labels, count, sum, buckets: [{le, count}], p50, p95, p99, method}], internal_errors}` |
+| `GET /v1/observability/events?limit=` | `{items: [{time, request_id, route, method, status, error_code, duration_ms}], dropped, capacity}`, newest first. `limit` is 1 to 200 (default 50); anything else is `422 invalid_request` |
+
+Both routes are read-only (other methods give 405). A request is counted when it finishes, so a summary call is not in its own answer.
+
+Quantile rule: `p50`, `p95` and `p99` are `{value, n, required_n, reason}`. `value` is the **upper bound of the histogram bucket that holds the quantile** (an upper estimate, not an exact value); `method` is `histogram_bucket_upper_bound`. It is reported only once there are at least 5, 20 and 100 samples; before that `value` is `null` with `reason: "insufficient_samples"`; a value above the largest bucket is `null` with `reason: "above_range"`. Bucket bounds are milliseconds (1 ... 600000) for timings and 1 ... 512 for `output_tokens`.
+
+Catalogue: counters `http_requests_total{route,method,status_class}` (`status_class` is `2xx|3xx|4xx|5xx|aborted`), `requests_rejected_total{reason}`, `model_op_failures_total{op,outcome}`, `inference_total{kind,outcome,error_code}` (`kind` is `generate|stream|benchmark_run|evaluation_item`; `error_code` is `none` unless the outcome is `failed`), `jobs_total{kind,status}`; gauges `queue_waiting`, `queue_running`; histograms `http_request_duration_ms{route}`, `queue_wait_ms`, `model_load_ms`, `model_unload_ms`, `ttft_ms{kind}`, `total_ms{kind}`, `output_tokens{kind}`. `route` is the matched route template (for example `/v1/runs/{request_id}`) or the literal `unmatched`, never the raw path. A label value outside its allowed set, or beyond 64 distinct `route` or `error_code` values, is stored as `other`. A streamed request is timed to the end of the stream; a client that disconnects first is `aborted`, not an error; an error event inside a stream (HTTP 200) is one failure event with its `error_code`. The server configures JSON logging on stderr at startup (level `INFERX_LOG_LEVEL`), and each request logs one `http_request` line with `route`, `method`, `status`, `duration_ms` and `request_id` (WARNING for 5xx).
+
+Setting: `INFERX_EVENT_BUFFER_SIZE` (default 200, valid 10 to 2000; outside that the server does not start). `dropped` counts events evicted since start.
+
 ## Streaming (SSE)
 
 `Content-Type: text/event-stream`. Events:

@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 
 from app.application.dto.benchmark_job import JobStatus
 from app.application.dto.evaluation_job import EvaluationJobView
+from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.use_cases.run_evaluation import RunEvaluation
 from app.domain.evaluation.dataset import Dataset
@@ -66,7 +67,9 @@ class EvaluationJobs:
         max_retained: int = 20,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         slot: ExclusiveJobSlot | None = None,
+        metrics: MetricsPort | None = None,
     ) -> None:
+        self._metrics: MetricsPort = metrics or NoopMetrics()
         self._slot = slot or ExclusiveJobSlot()
         self._runner = runner
         self._max_retained = max_retained
@@ -177,6 +180,7 @@ class EvaluationJobs:
             # terminal status can always start the next job.
             self._slot.release()
             job.status = final
+            self._metrics.increment("jobs_total", {"kind": "evaluation", "status": final})
             job.done.set()
             with self._lock:
                 self._evict()

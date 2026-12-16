@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../domain/api-error";
-import { BASE, benchmarkBody, comparisonBody, errorBody, evaluationBody, evaluationComparisonBody, evaluationJobBody, jobBody, modelBody, runBody, tokenizeBody } from "../../test/msw-handlers";
+import { BASE, benchmarkBody, comparisonBody, errorBody, evaluationBody, evaluationComparisonBody, evaluationJobBody, failureEventsBody, jobBody, modelBody, observabilitySummaryBody, runBody, tokenizeBody } from "../../test/msw-handlers";
 import { server } from "../../test/server";
 import { HttpInferxApi } from "./http-inferx-api";
 
@@ -476,5 +476,58 @@ describe("evaluations", () => {
     expect((await api.exportEvaluation("ev-1", "md")).filename).toBe("evaluation-ev-1.md");
     const json = await api.exportEvaluation("ev-1", "json");
     expect(json).toMatchObject({ filename: "evaluation-ev-1.json", mime: "application/json" });
+  });
+});
+
+describe("observability", () => {
+  it("maps the summary from snake_case and marks it live", async () => {
+    server.use(http.get(`${BASE}/v1/observability/summary`, () => HttpResponse.json(observabilitySummaryBody)));
+    const s = await api.getObservabilitySummary();
+    expect(s.source).toBe("live");
+    expect(s.startedAt).toEqual(new Date("2026-12-16T08:00:00.500Z"));
+    expect(s.uptimeS).toBe(125.5);
+    expect(s.counters[1]).toEqual({ name: "http_requests_total", labels: { route: "/v1/runs/{request_id}", method: "GET", status_class: "4xx" }, value: 1 });
+    expect(s.histograms[0]?.p95).toEqual({ value: null, n: 6, requiredN: 20, reason: "insufficient_samples" });
+    expect(s.histograms[0]?.buckets).toEqual([{ le: 50, count: 5 }, { le: 100, count: 6 }]);
+    expect(s.internalErrors).toBe(0);
+  });
+  it("tolerates missing optional lists", async () => {
+    server.use(http.get(`${BASE}/v1/observability/summary`, () => HttpResponse.json({ started_at: "2026-12-16T08:00:00Z", uptime_s: 1 })));
+    const s = await api.getObservabilitySummary();
+    expect(s.counters).toEqual([]);
+    expect(s.gauges).toEqual([]);
+    expect(s.histograms).toEqual([]);
+    expect(s.internalErrors).toBe(0);
+  });
+  it("rejects a body that is not an object", async () => {
+    server.use(http.get(`${BASE}/v1/observability/summary`, () => HttpResponse.json([1, 2])));
+    await expect(api.getObservabilitySummary()).rejects.toMatchObject({ code: "unexpected_response" });
+    server.use(http.get(`${BASE}/v1/observability/events`, () => HttpResponse.json("nope")));
+    await expect(api.listFailureEvents(10)).rejects.toMatchObject({ code: "unexpected_response" });
+  });
+  it("sends the limit and maps events, keeping a null error code", async () => {
+    let url = "";
+    server.use(
+      http.get(`${BASE}/v1/observability/events`, ({ request: r }) => {
+        url = r.url;
+        return HttpResponse.json(failureEventsBody);
+      }),
+    );
+    const page = await api.listFailureEvents(25);
+    expect(new URL(url).searchParams.get("limit")).toBe("25");
+    expect(page.dropped).toBe(3);
+    expect(page.capacity).toBe(200);
+    expect(page.source).toBe("live");
+    expect(page.items[0]).toEqual({ time: new Date("2026-12-16T08:01:00.250Z"), requestId: "rid-1", route: "/v1/runs/{request_id}", method: "GET", status: 404, errorCode: "run_not_found", durationMs: 1.5 });
+    expect(page.items[1]?.errorCode).toBeNull();
+  });
+  it("surfaces a 422 as an ApiError with the request id", async () => {
+    server.use(http.get(`${BASE}/v1/observability/events`, () => HttpResponse.json(errorBody("invalid_request", "request validation failed (fields: limit)", "rid-4"), { status: 422 })));
+    await expect(api.listFailureEvents(500)).rejects.toMatchObject({ code: "invalid_request", status: 422, requestId: "rid-4" });
+  });
+  it("never keeps a field the API did not document", async () => {
+    server.use(http.get(`${BASE}/v1/observability/events`, () => HttpResponse.json({ ...failureEventsBody, items: [{ ...failureEventsBody.items[0], prompt: "SECRET-FIELD" }] })));
+    const page = await api.listFailureEvents(5);
+    expect(JSON.stringify(page)).not.toContain("SECRET-FIELD");
   });
 });

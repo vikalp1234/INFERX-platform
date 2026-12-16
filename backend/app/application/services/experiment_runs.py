@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from app.application.dto.experiment_tag import ExperimentTag
 from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.experiment_repository import ExperimentRepository
+from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.services.capability_guard import CapabilityGuard
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
@@ -76,7 +77,9 @@ class ExperimentRuns:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         id_factory: Callable[[], str] = lambda: uuid.uuid4().hex,
         guard: CapabilityGuard | None = None,
+        metrics: MetricsPort | None = None,
     ) -> None:
+        self._metrics: MetricsPort = metrics or NoopMetrics()
         self._guard = guard
         self._catalog = catalog
         self._experiments = experiments
@@ -271,6 +274,7 @@ class ExperimentRuns:
             # terminal status can always start the next run. The run stays "active" (and its
             # experiment undeletable) until the terminal row is written.
             self._slot.release()
+            self._metrics.increment("jobs_total", {"kind": "experiment", "status": status})
             try:
                 self._experiments.update_run(
                     replace(

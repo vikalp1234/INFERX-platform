@@ -44,6 +44,14 @@ The **Evaluation** page scores the loaded model on a dataset. Choose the bundled
 
 How to read a score: it is how this evaluator rated this model's outputs on these items with this configuration. `exact_match` and `contains` are strict or lenient string checks, `token_f1` counts shared words; none understands meaning, so a correct paraphrase can score 0. A "—" means no item was scored (every item failed), not a score of zero. The 20-item sample is for trying the page, not a quality claim. Your dataset is held in server memory for the run and never stored or logged; only scores, timings and output hashes are kept. Demo mode shows invented records and cannot run.
 
+## Observability (v2.2.1)
+
+The **Observability** page shows what this server process has done since it started: queue depth and model state right now, request counts with the error rate and a status table, failed inferences by error code, latency and waiting tables, model load and unload timings, the most recent failed requests and the machine's resources. Press **Refresh metrics** to reload, or tick **Auto-refresh every 5 s** (off by default; it pauses while the tab is hidden).
+
+How to read it: a figure such as "≤ 50 ms" is the upper bound of the histogram bucket that holds that quantile, so the real value is at or below it; "n/a (insufficient samples: 3 of 5 needed)" means there is not yet enough data to say anything, not that the value is zero. Figures reset when the server restarts and cover one process only. "aborted" requests are clients that went away before the response finished and are not counted as errors. The page's own requests (its polling and refresh) are counted like any other. A request ID in the failures table is the `X-Request-ID` you can find in the server log line; there is no page to look a run up by it. Demo mode shows invented figures with a label and cannot auto-refresh.
+
+What it is not: not persisted, not a multi-server view, not an alerting system, and not a place to see prompts or generated text (none are ever collected).
+
 ## Limits and honest caveats
 
 - Single process, one request at a time by default; extra requests wait briefly, then get "overloaded".

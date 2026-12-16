@@ -6,10 +6,11 @@ import type { EvaluationComparison, EvaluationJob, EvaluationPage, EvaluationRec
 import type { Experiment, ExperimentPage, ExperimentRequest, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
 import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
+import type { FailureEventPage, ObservabilitySummary } from "../../domain/observability";
 import type { SystemResources } from "../../domain/resources";
 import type { TokenizeResult } from "../../domain/tokenize";
 import { type SseMessage, parseSse } from "./sse";
-import { toBenchmark, toEvaluation, toEvaluationComparison, toEvaluationJob, toEvaluationJobList, toEvaluationPage, toEvaluators, toSampleDatasets, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult } from "./mappers";
+import { toBenchmark, toEvaluation, toEvaluationComparison, toEvaluationJob, toEvaluationJobList, toEvaluationPage, toEvaluators, toSampleDatasets, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult, toFailureEventPage, toObservabilitySummary } from "./mappers";
 
 export function generateBody(req: GenerateRequest): Record<string, unknown> {
   return {
@@ -335,5 +336,13 @@ export class HttpInferxApi implements InferxApi {
 
   async getSystemResources(): Promise<SystemResources> {
     return toSystemResources(await this.request("/v1/system/resources"));
+  }
+
+  async getObservabilitySummary(): Promise<ObservabilitySummary> {
+    return toObservabilitySummary(await this.request("/v1/observability/summary"));
+  }
+
+  async listFailureEvents(limit: number): Promise<FailureEventPage> {
+    return toFailureEventPage(await this.request(`/v1/observability/events?${new URLSearchParams({ limit: String(limit) }).toString()}`));
   }
 }

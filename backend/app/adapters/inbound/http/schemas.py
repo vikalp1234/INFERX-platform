@@ -494,3 +494,62 @@ class SampleDatasetResponse(BaseModel):
 
 class SampleDatasetListResponse(BaseModel):
     items: list[SampleDatasetResponse]
+
+
+class _ObservabilityModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class MetricSeriesResponse(_ObservabilityModel):
+    name: str
+    labels: dict[str, str]
+    value: float
+
+
+class HistogramBucketResponse(_ObservabilityModel):
+    le: float
+    count: int
+
+
+class QuantileResponse(_ObservabilityModel):
+    value: float | None
+    n: int
+    required_n: int
+    reason: Literal["insufficient_samples", "above_range"] | None
+
+
+class HistogramSeriesResponse(_ObservabilityModel):
+    name: str
+    labels: dict[str, str]
+    count: int
+    sum: float
+    buckets: list[HistogramBucketResponse]
+    p50: QuantileResponse
+    p95: QuantileResponse
+    p99: QuantileResponse
+    method: str
+
+
+class ObservabilitySummaryResponse(_ObservabilityModel):
+    started_at: str
+    uptime_s: float
+    counters: list[MetricSeriesResponse]
+    gauges: list[MetricSeriesResponse]
+    histograms: list[HistogramSeriesResponse]
+    internal_errors: int
+
+
+class FailureEventResponse(_ObservabilityModel):
+    time: str
+    request_id: str
+    route: str
+    method: str
+    status: int
+    error_code: str | None
+    duration_ms: float
+
+
+class FailureEventListResponse(_ObservabilityModel):
+    items: list[FailureEventResponse]
+    dropped: int
+    capacity: int

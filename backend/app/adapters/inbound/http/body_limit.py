@@ -30,6 +30,7 @@ class BodyLimitMiddleware:
         declared = dict(scope["headers"]).get(b"content-length", b"")
         if declared.isdigit() and int(declared) > limit:
             request_id = scope.get("state", {}).get("request_id") or new_request_id()
+            scope.setdefault("state", {})["error_code"] = "payload_too_large"
             response = error_response(413, "payload_too_large", "payload too large", request_id)
             await response(scope, receive, send)
             return

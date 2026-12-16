@@ -17,7 +17,12 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
 from app.adapters.inbound.http.dependencies import Deps
-from app.adapters.inbound.http.errors import describe_error, envelope_body, request_id_of
+from app.adapters.inbound.http.errors import (
+    describe_error,
+    envelope_body,
+    note_error,
+    request_id_of,
+)
 from app.adapters.inbound.http.schemas import GenerateRequest
 from app.adapters.inbound.http.sse import format_sse
 from app.application.dto.metrics import RunMetrics
@@ -71,6 +76,7 @@ async def generate_stream(body: GenerateRequest, request: Request, deps: Deps) -
                     item = pending.result()
                 except Exception as exc:
                     _, code, message = describe_error(exc)
+                    note_error(request, code)
                     envelope = envelope_body(code, message, request_id)
                     yield format_sse("error", envelope)
                     return
@@ -78,6 +84,7 @@ async def generate_stream(body: GenerateRequest, request: Request, deps: Deps) -
                     return
                 if item is _END:  # port ended without a terminal item: never leave a stream open
                     _, code, message = describe_error(RuntimeError())
+                    note_error(request, code)
                     yield format_sse("error", envelope_body(code, message, request_id))
                     return
                 if isinstance(item, TokenDelta):

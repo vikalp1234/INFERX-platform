@@ -1,4 +1,5 @@
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
+import type { FailureEventPage, ObservabilitySummary } from "../../domain/observability";
 import type { EvaluationComparison, EvaluationJob, EvaluationPage, EvaluationRecord, EvaluationRequest, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
 import type { Experiment, ExperimentPage, ExperimentRequest, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
@@ -62,4 +63,8 @@ export interface InferxApi {
   exportEvaluation(id: string, format: "json" | "md"): Promise<ExportedFile>;
   /** Point-in-time machine snapshot. Fetched on demand, never polled. */
   getSystemResources(): Promise<SystemResources>;
+  /** Process-local counters, gauges and histograms since server start. Never holds request content. */
+  getObservabilitySummary(): Promise<ObservabilitySummary>;
+  /** Recent failed requests, newest first (`limit` 1 to 200). */
+  listFailureEvents(limit: number): Promise<FailureEventPage>;
 }

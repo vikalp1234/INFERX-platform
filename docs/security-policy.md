@@ -102,3 +102,12 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **No code execution.** A dataset is parsed as JSON data; nothing in it is evaluated, and evaluators are fixed deterministic functions chosen by name.
 - **Frontend.** The page clears pasted text once the server accepts the job (kept after a rejection so it can be corrected) and never places it in query keys, caches, storage or URLs.
 - **Still no authentication.** Anyone who can reach the API can start evaluations; a run holds the single model slot. Keep it on loopback or a trusted network. Licence and provenance are supplier-stated and unverified.
+
+### 16. Observability (v2.2.1)
+
+- **Operational data only.** The registry holds counts, durations, closed or templated labels and stable error codes. Prompts, datasets, references, generated text, raw URL paths, query strings, request headers and model-controlled strings are never metric names, labels, events or log fields (tests send marker strings through generate, stream, benchmark, evaluation, a label, an `X-Request-ID`, an unknown path and a query string, then scan the summary, the events, the logs and the exports for them; see [v2.2.1-verification.md](v2.2.1-verification.md)).
+- **Bounded.** A fixed catalogue; labels outside a closed set become `other`; `route` and `error_code` are capped at 64 distinct values; failures live in a ring buffer (`INFERX_EVENT_BUFFER_SIZE`, 10 to 2000) and the events route returns at most 200. Memory cannot grow with traffic or with attacker-chosen paths.
+- **Never breaks a request.** A registry failure is caught, counted in `internal_errors` and logged once per exception type with the type name only.
+- **Uvicorn's own access log is separate.** `uvicorn` prints the raw request line, including the URL path and query string, to its own access log. INFERX's `http_request` line never contains them (it logs the route template only). If URLs could be sensitive, run `uvicorn --no-access-log`.
+- **Read-only, process-local, not persisted.** Two GET routes; the figures reset on restart and say so.
+- **Still no authentication.** Anyone who can reach the API can read the metrics and the recent failure events (request IDs, routes, status codes and error codes, no content). Keep it on loopback or a trusted network.

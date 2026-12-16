@@ -618,3 +618,58 @@ describe("evaluations through the real adapter (fake model)", () => {
     expect(err.message).not.toContain(marker);
   });
 });
+
+describe("observability through the real adapter (fake model)", () => {
+  const base = inject("baseUrl");
+  const marker = "e2e-observability-marker-do-not-store";
+  const count = (s: Awaited<ReturnType<typeof api.getObservabilitySummary>>, name: string, where: Record<string, string>) =>
+    s.counters.filter((c) => c.name === name && Object.entries(where).every(([k, v]) => c.labels[k] === v)).reduce((n, c) => n + c.value, 0);
+
+  it("counts a generate, a stream and a 404, records the 404 as a failure event and never holds the prompt", async () => {
+    await waitIdle();
+    const before = await api.getObservabilitySummary();
+    await fetch(`${base}/v1/generate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: `${marker} generate`, max_new_tokens: 3 }) });
+    expect((await collect(gen({ prompt: `${marker} stream` }))).at(-1)?.type).toBe("done");
+    const missing = await fetch(`${base}/v1/runs/${marker}`);
+    expect(missing.status).toBe(404);
+    const requestId = missing.headers.get("x-request-id") as string;
+
+    const after = await api.getObservabilitySummary();
+    const delta = (name: string, where: Record<string, string>) => count(after, name, where) - count(before, name, where);
+    expect(delta("http_requests_total", { route: "/v1/generate", status_class: "2xx" })).toBe(1);
+    expect(delta("http_requests_total", { route: "/v1/generate/stream", status_class: "2xx" })).toBe(1);
+    expect(delta("http_requests_total", { route: "/v1/runs/{request_id}", status_class: "4xx" })).toBe(1);
+    expect(delta("inference_total", { kind: "generate", outcome: "completed" })).toBe(1);
+    expect(delta("inference_total", { kind: "stream", outcome: "completed" })).toBe(1);
+
+    const events = await api.listFailureEvents(200);
+    const event = events.items.find((e) => e.requestId === requestId);
+    expect(event).toMatchObject({ route: "/v1/runs/{request_id}", method: "GET", status: 404, errorCode: "run_not_found" });
+    const bodies = JSON.stringify(after) + JSON.stringify(events) + (await (await fetch(`${base}/v1/observability/summary`)).text());
+    expect(bodies).not.toContain(marker);
+  });
+
+  it("counts a stream cut by the client as aborted, not as an error", async () => {
+    await waitIdle();
+    const before = await api.getObservabilitySummary();
+    const ac = new AbortController();
+    const it = api.streamGenerate(gen({ maxNewTokens: 40 }), ac.signal);
+    await it.next();
+    ac.abort();
+    await it.return(undefined).catch(() => undefined);
+    let delta = 0;
+    for (let i = 0; i < 60 && delta === 0; i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      delta = count(await api.getObservabilitySummary(), "http_requests_total", { route: "/v1/generate/stream", status_class: "aborted" }) - count(before, "http_requests_total", { route: "/v1/generate/stream", status_class: "aborted" });
+    }
+    expect(delta).toBe(1);
+    await waitIdle();
+  });
+
+  it("rejects a limit above 200 with invalid_request", async () => {
+    const res = await fetch(`${base}/v1/observability/events?limit=201`);
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_request");
+    await expectApiError(api.listFailureEvents(201), "invalid_request", 422);
+  });
+});

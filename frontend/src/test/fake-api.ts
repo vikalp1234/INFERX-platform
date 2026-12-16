@@ -79,6 +79,10 @@ export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {
         source: "live" as const,
       }),
     ),
+    getObservabilitySummary: vi.fn(() =>
+      Promise.resolve({ startedAt: new Date("2026-12-16T08:00:00Z"), uptimeS: 60, counters: [], gauges: [], histograms: [], internalErrors: 0, source: "live" as const }),
+    ),
+    listFailureEvents: vi.fn(() => Promise.resolve({ items: [], dropped: 0, capacity: 200, source: "live" as const })),
     ...overrides,
   };
 }

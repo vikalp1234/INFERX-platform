@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     resource_sample_interval_ms: int = Field(default=200, ge=0, le=5000)
     eval_max_items: int = Field(default=100, ge=1)
     eval_max_dataset_bytes: int = Field(default=1_048_576, ge=1024)
+    event_buffer_size: int = Field(default=200, ge=10, le=2000)
 
     @field_validator("resource_sample_interval_ms")
     @classmethod

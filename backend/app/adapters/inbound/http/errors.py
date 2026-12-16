@@ -124,8 +124,15 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
     return 500, "internal_error", "internal error"
 
 
-def _domain_response(exc: InferxError, request_id: str) -> JSONResponse:
+def note_error(request: Request, code: str) -> None:
+    """Remember the stable error code for the access log (no request content)."""
+    request.state.error_code = code
+
+
+def _domain_response(exc: InferxError, request: Request) -> JSONResponse:
+    request_id = request_id_of(request)
     status, code, message = describe_error(exc)
+    note_error(request, code)
     headers = {"Retry-After": "1"} if status == 429 else None
     return error_response(status, code, message, request_id, headers)
 
@@ -140,20 +147,23 @@ def register_error_handlers(app: FastAPI) -> None:
             {str(part) for e in exc.errors() for part in e["loc"][-1:] if isinstance(part, str)}
         )
         detail = f" (fields: {', '.join(fields)})" if fields else ""
+        note_error(request, "invalid_request")
         return error_response(
             422, "invalid_request", f"request validation failed{detail}", request_id_of(request)
         )
 
     @app.exception_handler(InferxError)
     async def _domain(request: Request, exc: InferxError) -> JSONResponse:
-        return _domain_response(exc, request_id_of(request))
+        return _domain_response(exc, request)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = _HTTP_CODES.get(exc.status_code, "http_error")
         message = "payload too large" if exc.status_code == 413 else code.replace("_", " ")
+        note_error(request, code)
         return error_response(exc.status_code, code, message, request_id_of(request))
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
+        note_error(request, "internal_error")
         return error_response(500, "internal_error", "internal error", request_id_of(request))
