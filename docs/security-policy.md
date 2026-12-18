@@ -111,3 +111,12 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **Uvicorn's own access log is separate.** `uvicorn` prints the raw request line, including the URL path and query string, to its own access log. INFERX's `http_request` line never contains them (it logs the route template only). If URLs could be sensitive, run `uvicorn --no-access-log`.
 - **Read-only, process-local, not persisted.** Two GET routes; the figures reset on restart and say so.
 - **Still no authentication.** Anyone who can reach the API can read the metrics and the recent failure events (request IDs, routes, status codes and error codes, no content). Keep it on loopback or a trusted network.
+
+### 17. Benchmark worker process (v2.3.0)
+
+- **New trust boundary: API to worker.** The worker is a child process the API starts itself (`spawn`) and talks to over an anonymous in-memory pipe. There is no listening port, no worker credential and nothing on the network. It runs with the API's own privileges, so it is a crash boundary, **not a sandbox**.
+- **The prompt crosses only that pipe.** It is never written to the database, logs, a file or a metric. The job table has no text column (a test pins the column list), the worker logs only the allow-listed fields, and a marker-string test checks the database files, API responses and logs.
+- **Messages are fixed.** The pipe carries a task, a cancel, and heartbeats, progress counts, a record or a stable error code back. The API treats anything it cannot read as an internal error and never echoes worker text.
+- **No orphan.** If the API dies the worker sees the pipe close and exits at once; on shutdown the API cancels, waits the grace period and kills.
+- **Bounded.** One job at a time, bounded attempts, a heartbeat timeout and a job time limit, so a stuck or looping worker cannot hold the model forever.
+- **Still no authentication.** Anyone who can reach the API can start a benchmark job.

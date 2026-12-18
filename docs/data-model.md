@@ -101,6 +101,10 @@ Relations are logical (no foreign keys), so deleting an experiment is done in co
 
 One table, `evaluation_runs`, one row per finished evaluation (jobs are in memory, so there is no "running" row). Columns: `evaluation_id` (PK), `created_at`, `label`, `status` (`completed` | `failed` | `cancelled`), `error_code`, `model_id`, `revision`, `evaluator_name`, `evaluator_version`, `dataset_name`, `dataset_source`, `dataset_licence`, `dataset_sha256`, `dataset_item_count`, and JSON columns `config`, `items`, `environment`, `limitations`, plus `protocol_version`. Each element of `items` holds `index`, `status`, `score`, `failure_code`, `prompt_tokens`, `output_tokens`, `ttft_ms`, `total_ms` and `output_sha256`; summaries are computed on read. No column can hold dataset, reference, prompt or generated text. Indexes: `created_at` and `dataset_sha256`.
 
+## Benchmark jobs (v2.3.0, migration 0007)
+
+One table, `benchmark_jobs`, one row per benchmark job, written when the job starts, runs and ends. Columns: `job_id` (PK), `created_at`, `finished_at`, `status` (`queued` | `running` | `completed` | `failed` | `cancelled`), `label`, `completed_runs`, `total_runs`, `attempts`, `benchmark_id` (the stored record, if any) and `error_code`. No column can hold prompt or generated text (a test pins the column list). At startup, rows left `queued` or `running` by an earlier process become `failed` with `error_code: "interrupted"`. A storage failure here is logged and never fails the job. Index: `created_at`.
+
 ## What is not stored
 
 No prompt text, no generated text, no token IDs. Only counts, configuration, timings and the environment. Prompt retention would be an explicit opt-in (not implemented). To delete data: `DELETE /v1/runs/{request_id}` or remove the SQLite file (and its `-wal`/`-shm` companions).
