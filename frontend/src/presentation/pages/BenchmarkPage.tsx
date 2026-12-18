@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useApi } from "../../application/api-context";
 import { useBenchmark, useBenchmarks, useBenchmarkJob, useComparison, useDeleteBenchmark } from "../../application/benchmark-queries";
 import { useModelStatus } from "../../application/queries";
+import { jobFailureMessage } from "../../domain/benchmark";
 import { formatDateTime } from "../../domain/format";
 import type { Provenance } from "../../domain/provenance";
 import { BenchmarkDetail } from "../components/BenchmarkDetail";
@@ -52,7 +53,7 @@ export function BenchmarkPage() {
       <h1 className="text-2xl font-bold">Benchmark Lab</h1>
       <BenchmarkForm
         running={runner.isActive}
-        progress={runner.job ? { done: runner.job.completedRuns, total: runner.job.totalRuns } : null}
+        progress={runner.job ? { done: runner.job.completedRuns, total: runner.job.totalRuns, attempt: runner.job.attempts } : null}
         elapsedSeconds={runner.elapsedSeconds}
         onCancel={runner.cancel}
         disabledReason={demo ? DEMO_REASON : null}
@@ -60,7 +61,7 @@ export function BenchmarkPage() {
         engine={status.data?.engine ?? null}
       />
       {runner.isGone ? <p role="status">The benchmark job is no longer available (the server may have restarted). Check the history below.</p> : null}
-      {runner.job && runner.job.status === "failed" ? <p role="status">The benchmark failed ({runner.job.errorCode ?? "unknown error"}).</p> : null}
+      {runner.job && runner.job.status === "failed" ? <p role="status">{jobFailureMessage(runner.job.errorCode)}</p> : null}
       {runner.error ? <ErrorAlert failure={toFailure(runner.error)} /> : null}
 
       <section aria-labelledby={`${id}-hist`} className="grid grid-cols-1 gap-3">

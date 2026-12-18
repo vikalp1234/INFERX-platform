@@ -178,7 +178,14 @@ describe("benchmark jobs", () => {
       totalRuns: 5,
       benchmarkId: null,
       errorCode: null,
+      attempts: 0,
     });
+  });
+  it("reads the worker attempt count, and treats a missing one as 0", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/jobs/job-1`, () => HttpResponse.json({ ...jobBody, attempts: 2 })));
+    expect((await api.getBenchmarkJob("job-1")).attempts).toBe(2);
+    server.use(http.get(`${BASE}/v1/benchmarks/jobs/job-1`, () => HttpResponse.json(jobBody)));
+    expect((await api.getBenchmarkJob("job-1")).attempts).toBe(0);
   });
   it("maps an unknown status to unknown and a finished job's benchmark id", async () => {
     server.use(http.get(`${BASE}/v1/benchmarks/jobs/job-1`, () => HttpResponse.json({ ...jobBody, status: "weird", benchmark_id: "b1" })));

@@ -142,6 +142,22 @@ export interface BenchmarkJob {
   totalRuns: number;
   benchmarkId: string | null;
   errorCode: string | null;
+  /** Worker attempts started so far; 0 when the job ran inside the API process. */
+  attempts: number;
+}
+
+/** Plain-words reason for a failed job, so the page does not show a bare error code. */
+export function jobFailureMessage(code: string | null): string {
+  switch (code) {
+    case "worker_crashed":
+      return "The benchmark worker crashed. The API is still running.";
+    case "worker_timeout":
+      return "The benchmark worker stopped responding or exceeded its time limit.";
+    case "interrupted":
+      return "The API restarted while this benchmark was running, so it was stopped.";
+    default:
+      return `The benchmark failed (${code ?? "unknown error"}).`;
+  }
 }
 
 export const isJobActive = (job: BenchmarkJob | null | undefined): boolean => job?.status === "queued" || job?.status === "running";

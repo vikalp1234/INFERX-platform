@@ -6,7 +6,7 @@ import { Field } from "./Field";
 
 interface Props {
   running: boolean;
-  progress: { done: number; total: number } | null;
+  progress: { done: number; total: number; attempt?: number } | null;
   elapsedSeconds: number;
   onCancel: () => void;
   /** Set (with the reason) when running is not possible, e.g. demo mode. */
@@ -93,7 +93,8 @@ export function BenchmarkForm({ running, progress, elapsedSeconds, onCancel, dis
       {disabledReason ? <p className="m-0 text-sm">{disabledReason}</p> : null}
       {running ? (
         <p role="status" className="m-0 font-medium">
-          Running benchmark… {progress ? `${progress.done}/${progress.total} measured runs, ` : ""}
+          Running benchmark… {progress && progress.attempt !== undefined && progress.attempt > 1 ? `Attempt ${progress.attempt} — ` : ""}
+          {progress ? `${progress.done}/${progress.total} measured runs, ` : ""}
           {elapsedSeconds}s — this holds the model until it finishes.
         </p>
       ) : null}
