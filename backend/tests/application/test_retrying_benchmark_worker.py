@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 
@@ -145,3 +146,11 @@ def test_crashed_job_stores_no_record():
     view = wait(jobs, start(jobs), {"failed"})
     assert (view.error_code, view.attempts, view.benchmark_id) == ("worker_crashed", 2, None)
     assert repo.count() == 0
+
+
+def test_a_failed_attempt_is_logged_with_its_number_and_type_only(caplog):
+    caplog.set_level(logging.WARNING)
+    retrying(Scripted(WorkerCrashedError("secret detail"), "ok")).run(TASK)
+    [record] = [r for r in caplog.records if r.getMessage() == "worker_attempt_failed"]
+    assert (record.attempt, record.error_type) == (1, "WorkerCrashedError")
+    assert "secret detail" not in caplog.text

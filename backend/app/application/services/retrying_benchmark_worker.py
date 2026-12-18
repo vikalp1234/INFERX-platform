@@ -5,6 +5,7 @@ samples of a failed attempt are discarded, never merged. A model or generation e
 time limit and a cancel are final. At most ``max_attempts`` attempts, so at most one record.
 """
 
+import logging
 import threading
 from collections.abc import Callable
 
@@ -17,6 +18,8 @@ from app.domain.exceptions import (
     WorkerCrashedError,
     WorkerTimeoutError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class RetryingBenchmarkWorker:
@@ -32,6 +35,13 @@ class RetryingBenchmarkWorker:
 
     def _count(self, outcome: str) -> None:
         self._metrics.increment("worker_attempts_total", {"outcome": outcome})
+
+    @staticmethod
+    def _log_failure(attempt: int, exc: Exception) -> None:
+        # Type and attempt number only: never the message, which could echo worker output.
+        logger.warning(
+            "worker_attempt_failed", extra={"attempt": attempt, "error_type": type(exc).__name__}
+        )
 
     def run(
         self,
@@ -49,19 +59,22 @@ class RetryingBenchmarkWorker:
                 on_attempt(attempt)
             try:
                 record = self._inner.run(task, cancel, on_progress)
-            except WorkerCrashedError:
+            except WorkerCrashedError as exc:
                 self._count("crashed")
+                self._log_failure(attempt, exc)
                 if attempt >= self._max_attempts:
                     raise
             except WorkerTimeoutError as exc:
                 self._count("timeout")
+                self._log_failure(attempt, exc)
                 if not exc.retryable or attempt >= self._max_attempts:
                     raise
             except RequestCancelledError:
                 self._count("cancelled")
                 raise
-            except Exception:
+            except Exception as exc:
                 self._count("failed")
+                self._log_failure(attempt, exc)
                 raise
             else:
                 self._count(record.status)
