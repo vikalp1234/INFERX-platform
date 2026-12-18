@@ -4,6 +4,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.adapters.outbound.inference.transformers_adapter import TransformersInferenceAdapter
+from app.adapters.outbound.persistence.sqlalchemy_benchmark_job_repository import (
+    SqlAlchemyBenchmarkJobRepository,
+)
 from app.adapters.outbound.persistence.sqlalchemy_benchmark_repository import (
     SqlAlchemyBenchmarkRepository,
 )
@@ -14,6 +17,7 @@ from app.adapters.outbound.persistence.sqlalchemy_experiment_repository import (
     SqlAlchemyExperimentRepository,
 )
 from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
+from app.application.ports.outbound.benchmark_job_repository import BenchmarkJobRepository
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.evaluation_repository import EvaluationRepository
 from app.application.ports.outbound.experiment_repository import ExperimentRepository
@@ -149,6 +153,7 @@ def build_container(
     resource_probe: ResourceProbePort | None = None,
     experiment_repository: ExperimentRepository | None = None,
     evaluation_repository: EvaluationRepository | None = None,
+    benchmark_job_repository: BenchmarkJobRepository | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
     execution = execution or _build_execution(settings)
@@ -159,6 +164,7 @@ def build_container(
         or benchmark_repository is None
         or experiment_repository is None
         or evaluation_repository is None
+        or benchmark_job_repository is None
     ):
         engine = build_engine(settings.database_url)
         dispose = engine.dispose
@@ -167,6 +173,9 @@ def build_container(
         benchmark_repository = benchmark_repository or SqlAlchemyBenchmarkRepository(sessions)
         experiment_repository = experiment_repository or SqlAlchemyExperimentRepository(sessions)
         evaluation_repository = evaluation_repository or SqlAlchemyEvaluationRepository(sessions)
+        benchmark_job_repository = benchmark_job_repository or SqlAlchemyBenchmarkJobRepository(
+            sessions
+        )
     registry = InMemoryMetrics(settings.event_buffer_size)
     recorder = RunRecorder(
         run_repository,
@@ -248,7 +257,9 @@ def build_container(
         benchmark_history=BenchmarkHistory(benchmark_repository),
         compare_benchmarks=CompareBenchmarks(benchmark_repository),
         export_benchmark=ExportBenchmark(benchmark_repository),
-        benchmark_jobs=BenchmarkJobs(run_benchmark, slot=slot, metrics=registry),
+        benchmark_jobs=BenchmarkJobs(
+            run_benchmark, slot=slot, metrics=registry, repository=benchmark_job_repository
+        ),
         get_resource_snapshot=GetResourceSnapshot(resource_probe),
         experiment_catalog=experiment_catalog,
         experiment_runs=experiment_runs,

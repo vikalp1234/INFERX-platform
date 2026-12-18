@@ -2,11 +2,15 @@
 
 One job runs at a time (the model serves one request at a time anyway). A job is a daemon thread
 calling ``RunBenchmark.execute`` with a cancel event; cancel is cooperative and takes effect after
-the current generation finishes. Jobs live in memory only: a process restart loses an in-flight
-job, and at most ``max_retained`` finished jobs are kept. Only the finished benchmark record is
-persisted (by ``RunBenchmark``).
+the current generation finishes. Live jobs are held in memory (at most ``max_retained`` finished
+ones); their status is also written to the job repository, without any prompt text, so a restart
+shows the job as ``failed``/``interrupted`` instead of losing it. A repository failure is logged
+and never fails a job. The finished benchmark record is persisted by ``RunBenchmark``.
 """
 
+from __future__ import annotations
+
+import contextvars
 import logging
 import threading
 import uuid
@@ -15,6 +19,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 
 from app.application.dto.benchmark_job import JobStatus, JobView
+from app.application.ports.outbound.benchmark_job_repository import BenchmarkJobRepository
 from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.use_cases.run_benchmark import RunBenchmark
@@ -22,6 +27,7 @@ from app.domain.exceptions import (
     BenchmarkJobNotFoundError,
     ModelNotLoadedError,
     OverloadedError,
+    PersistenceUnavailableError,
     RequestCancelledError,
 )
 from app.domain.inference.generation import GenerationConfig
@@ -36,6 +42,8 @@ class _Job:
         self.label = label
         self.total = total
         self.completed = 0
+        self.attempts = 0
+        self.finished_at: datetime | None = None
         self.status: JobStatus = "queued"
         self.benchmark_id: str | None = None
         self.error_code: str | None = None
@@ -52,6 +60,8 @@ class _Job:
             total_runs=self.total,
             benchmark_id=self.benchmark_id,
             error_code=self.error_code,
+            attempts=self.attempts,
+            finished_at=self.finished_at,
         )
 
     @property
@@ -67,7 +77,9 @@ class BenchmarkJobs:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         slot: ExclusiveJobSlot | None = None,
         metrics: MetricsPort | None = None,
+        repository: BenchmarkJobRepository | None = None,
     ) -> None:
+        self._repository = repository
         self._metrics: MetricsPort = metrics or NoopMetrics()
         self._slot = slot or ExclusiveJobSlot()
         self._runner = runner
@@ -92,9 +104,11 @@ class BenchmarkJobs:
             self._jobs[job.job_id] = job
             self._evict()
         try:
+            self._persist(job, add=True)
+            # A new thread starts with an empty context: carry the request ID into it.
             thread = threading.Thread(
-                target=self._work,
-                args=(job, prompt, config, warmup_runs, measured_runs, label),
+                target=contextvars.copy_context().run,
+                args=(self._work, job, prompt, config, warmup_runs, measured_runs, label),
                 name="inferx-benchmark-job",
                 daemon=True,
             )
@@ -105,11 +119,30 @@ class BenchmarkJobs:
         return job.view()
 
     def get(self, job_id: str) -> JobView:
-        return self._find(job_id).view()
+        try:
+            return self._find(job_id).view()
+        except BenchmarkJobNotFoundError:
+            stored = self._stored_get(job_id)
+            if stored is None:
+                raise
+            return stored
 
     def list(self) -> list[JobView]:
         with self._lock:
-            return [job.view() for job in reversed(self._jobs.values())]
+            live = [job.view() for job in reversed(self._jobs.values())]
+        known = {view.job_id for view in live}
+        stored = [v for v in self._stored_list() if v.job_id not in known]
+        merged = sorted(live + stored, key=lambda v: (v.created_at, v.job_id), reverse=True)
+        return merged[: self._max_retained]
+
+    def recover(self) -> int:
+        """Mark jobs a previous process left queued or running as ``failed``/``interrupted``."""
+        if self._repository is None:
+            return 0
+        try:
+            return self._repository.mark_interrupted(self._clock())
+        except PersistenceUnavailableError:
+            return 0
 
     def cancel(self, job_id: str) -> JobView:
         job = self._find(job_id)
@@ -137,6 +170,30 @@ class BenchmarkJobs:
             timer.cancel()
         return all(job.done.is_set() for job in active)
 
+    def _persist(self, job: _Job, add: bool = False) -> None:
+        if self._repository is None:
+            return
+        try:
+            (self._repository.add if add else self._repository.update)(job.view())
+        except PersistenceUnavailableError:
+            logger.error("benchmark_job_persist_failed")
+
+    def _stored_get(self, job_id: str) -> JobView | None:
+        if self._repository is None:
+            return None
+        try:
+            return self._repository.get(job_id)
+        except PersistenceUnavailableError:
+            return None
+
+    def _stored_list(self) -> list[JobView]:
+        if self._repository is None:
+            return []
+        try:
+            return self._repository.list(self._max_retained)
+        except PersistenceUnavailableError:
+            return []
+
     def _find(self, job_id: str) -> _Job:
         with self._lock:
             job = self._jobs.get(job_id)
@@ -159,6 +216,7 @@ class BenchmarkJobs:
         label: str | None,
     ) -> None:
         job.status = "running"
+        self._persist(job)
         final: JobStatus = "failed"
 
         def progress(done: int, _total: int) -> None:
@@ -185,6 +243,8 @@ class BenchmarkJobs:
             # terminal status can always start the next job.
             self._slot.release()
             job.status = final
+            job.finished_at = self._clock()
+            self._persist(job)
             self._metrics.increment("jobs_total", {"kind": "benchmark", "status": final})
             job.done.set()
             with self._lock:
