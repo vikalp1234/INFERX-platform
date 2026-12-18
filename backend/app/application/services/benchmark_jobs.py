@@ -222,9 +222,21 @@ class BenchmarkJobs:
         def progress(done: int, _total: int) -> None:
             job.completed = done
 
+        def attempt(number: int) -> None:
+            job.attempts = number
+            job.completed = 0  # a retry starts from zero
+            self._persist(job)
+
         try:
             record = self._runner.execute(
-                prompt, config, warmup_runs, measured_runs, label, job.cancel, progress
+                prompt,
+                config,
+                warmup_runs,
+                measured_runs,
+                label,
+                job.cancel,
+                progress,
+                on_attempt=attempt,
             )
             job.benchmark_id = record.benchmark_id
             job.error_code = record.error_code

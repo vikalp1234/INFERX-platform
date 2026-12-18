@@ -39,6 +39,7 @@ _HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPT
 _STATUS_CLASSES = frozenset({"2xx", "3xx", "4xx", "5xx", "aborted"})
 _KINDS = frozenset({"generate", "stream", "benchmark_run", "evaluation_item"})
 _OUTCOMES = frozenset({"completed", "failed", "cancelled"})
+_WORKER_OUTCOMES = frozenset({"completed", "failed", "cancelled", "crashed", "timeout"})
 _JOB_KINDS = frozenset({"benchmark", "experiment", "evaluation"})
 _MAX_OPEN_VALUES = 64
 
@@ -84,6 +85,7 @@ CATALOGUE: Mapping[str, MetricSpec] = {
     "total_ms": _histogram(("kind",), **_BY_KIND),
     "output_tokens": _histogram(("kind",), buckets=TOKEN_BUCKETS, **_BY_KIND),
     "jobs_total": _counter(("kind", "status"), kind=_JOB_KINDS, status=_OUTCOMES),
+    "worker_attempts_total": _counter(("outcome",), outcome=_WORKER_OUTCOMES),
 }
 
 

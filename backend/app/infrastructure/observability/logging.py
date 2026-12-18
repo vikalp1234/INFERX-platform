@@ -23,6 +23,7 @@ ALLOWED_EXTRA = (
     "method",
     "status",
     "duration_ms",
+    "attempt",
 )
 
 
