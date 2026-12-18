@@ -8,12 +8,15 @@ Prints READY once the server accepts connections.
 
 import argparse
 import asyncio
+from functools import partial
 
 import uvicorn
 
+from app.adapters.outbound.worker.subprocess_worker import SubprocessBenchmarkWorker
 from app.bootstrap.app_factory import create_app
 from app.bootstrap.container import build_container
 from app.infrastructure.config.settings import Settings
+from tests.fakes import worker_targets
 from tests.fakes.fake_model_execution import FakeModelExecution
 
 
@@ -35,7 +38,14 @@ def build_app(
         resource_sample_interval_ms=50,  # real psutil probe; short runs still get samples
     )
     fake = FakeModelExecution(delay_s=delay_s, n_pieces=n_pieces, generate_delay_s=generate_delay_s)
-    return create_app(build_container(settings, fake))
+    # Benchmark jobs cross a real process boundary here too (same fake model, same delays).
+    worker = SubprocessBenchmarkWorker(
+        partial(worker_targets.e2e, generate_delay_s=generate_delay_s, n_pieces=n_pieces),
+        heartbeat_timeout_s=30.0,
+        job_timeout_s=300.0,
+        cancel_grace_s=5.0,
+    )
+    return create_app(build_container(settings, fake, benchmark_worker=worker))
 
 
 def main() -> None:

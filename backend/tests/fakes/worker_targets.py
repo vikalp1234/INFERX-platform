@@ -91,3 +91,23 @@ def result_cannot_be_sent(conn: Connection) -> None:
 
 def rare_heartbeat(conn: Connection) -> None:
     serve(conn, _real, 3600.0)  # only the pipe reader can notice that the parent is gone
+
+
+def slow_normal(conn: Connection) -> None:
+    def factory():
+        execution = FakeModelExecution(generate_delay_s=0.6)
+        execution.load(SPEC)
+        return MeasureBenchmark(execution, FakeEnvironmentProbe(), SPEC)
+
+    serve(conn, factory, BEAT_S)
+
+
+def e2e(conn: Connection, generate_delay_s: float = 0.05, n_pieces: int = 60) -> None:
+    """The browser end-to-end tests' worker: same fake model and delays as the API's own."""
+
+    def factory():
+        execution = FakeModelExecution(n_pieces=n_pieces, generate_delay_s=generate_delay_s)
+        execution.load(SPEC)
+        return MeasureBenchmark(execution, FakeEnvironmentProbe(), SPEC)
+
+    serve(conn, factory, BEAT_S)
