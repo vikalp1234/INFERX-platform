@@ -10,6 +10,7 @@ is killed. The child is always reaped before ``run`` returns.
 import contextlib
 import logging
 import multiprocessing
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -27,6 +28,14 @@ from app.domain.exceptions import (
 logger = logging.getLogger(__name__)
 
 _POLL_S = 0.05
+_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def safe_worker_code(value: object) -> str:
+    """A code the worker reported, kept only if it has the shape of our stable error codes."""
+    if isinstance(value, str) and _CODE.fullmatch(value):
+        return value
+    return "internal_error"
 
 
 class SubprocessBenchmarkWorker:
@@ -107,7 +116,7 @@ class SubprocessBenchmarkWorker:
                 record: BenchmarkRecord = message[1]
                 return record
             elif kind == "error":
-                raise WorkerFailedError(str(message[1]))
+                raise WorkerFailedError(safe_worker_code(message[1]))
 
     @staticmethod
     def _reap(parent: Connection, process: multiprocessing.process.BaseProcess) -> None:

@@ -113,3 +113,11 @@ def test_child_exits_when_the_parent_end_closes():
     parent.close()  # as if the API had died
     process.join(15)
     assert not process.is_alive()
+
+
+def test_a_worker_reported_code_is_checked_before_it_reaches_the_job():
+    from app.adapters.outbound.worker.subprocess_worker import safe_worker_code
+
+    assert safe_worker_code("model_load_failed") == "model_load_failed"
+    for bad in ("x" * 65, "has space", "Prompt: SECRET", "", "a;b", 7):
+        assert safe_worker_code(bad) == "internal_error"
