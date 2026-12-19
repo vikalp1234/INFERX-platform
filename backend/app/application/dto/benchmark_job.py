@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Literal
 
 JobStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
+ACTIVE_STATUSES: tuple[JobStatus, ...] = ("queued", "running")
 
 
 @dataclass(frozen=True)
@@ -17,3 +18,5 @@ class JobView:
     total_runs: int  # measured runs requested
     benchmark_id: str | None
     error_code: str | None
+    attempts: int = 0  # worker attempts started so far (0 for in-process jobs)
+    finished_at: datetime | None = None

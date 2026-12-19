@@ -1,9 +1,12 @@
 import threading
 import time
+from datetime import UTC, datetime
 
 import pytest
 
+from app.application.dto.benchmark_job import JobView
 from app.application.dto.limits import InputLimits
+from app.application.request_context import request_id_var
 from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import GateConfig, RequestGate
@@ -20,13 +23,23 @@ from app.domain.models.model_spec import ModelSpec
 from tests.fakes.fake_environment_probe import FakeEnvironmentProbe
 from tests.fakes.fake_model_execution import FakeModelExecution
 from tests.fakes.fake_resource_probe import FakeResourceProbe
+from tests.fakes.in_memory_benchmark_job_repository import InMemoryBenchmarkJobRepository
 from tests.fakes.in_memory_benchmark_repository import InMemoryBenchmarkRepository
 
 SPEC = ModelSpec("HuggingFaceTB/SmolLM2-360M-Instruct", "a" * 40)
 CONFIG = GenerationConfig(max_new_tokens=3)
+T0 = datetime(2026, 12, 18, tzinfo=UTC)
 
 
-def make(load=True, max_retained=20, sampler=None, metrics=None, **fake_kwargs):
+def make(
+    load=True,
+    max_retained=20,
+    sampler=None,
+    metrics=None,
+    job_repo=None,
+    runner_hook=None,
+    **fake_kwargs,
+):
     fake = FakeModelExecution(**fake_kwargs)
     lifecycle = ModelLifecycleService(fake, SPEC)
     if load:
@@ -43,7 +56,10 @@ def make(load=True, max_retained=20, sampler=None, metrics=None, **fake_kwargs):
         SPEC,
         sampler=sampler,
     )
-    return BenchmarkJobs(runner, max_retained, metrics=metrics), fake, lifecycle, gate, repo
+    if runner_hook is not None:
+        runner = runner_hook(runner)
+    jobs = BenchmarkJobs(runner, max_retained, metrics=metrics, repository=job_repo)
+    return jobs, fake, lifecycle, gate, repo
 
 
 def wait_for(jobs, job_id, statuses, timeout=5.0):
@@ -168,3 +184,67 @@ def test_job_start_without_token_timings_raises_and_stores_nothing():
         BenchmarkJobs(runner, 20).start("hello", CONFIG, 0, 1, None)
     assert info.value.names == ("token_timings",)
     assert repo.count() == 0
+
+
+def start(jobs, **kw):
+    args = dict(prompt="hello world", config=CONFIG, warmup_runs=1, measured_runs=3, label=None)
+    return jobs.start(**{**args, **kw})
+
+
+def test_job_states_are_written_to_the_repository():
+    store = InMemoryBenchmarkJobRepository()
+    jobs, *_ = make(job_repo=store)
+    job_id = start(jobs).job_id
+    wait_for(jobs, job_id, {"completed"})
+    row = store.get(job_id)
+    assert row.status == "completed" and row.completed_runs == 3 and row.finished_at is not None
+    assert row.benchmark_id is not None
+
+
+def test_get_and_list_show_jobs_from_a_previous_process():
+    store = InMemoryBenchmarkJobRepository()
+    first, *_ = make(job_repo=store)
+    old_id = start(first).job_id
+    wait_for(first, old_id, {"completed"})
+    second, *_ = make(job_repo=store)
+    assert second.get(old_id).status == "completed"
+    assert [v.job_id for v in second.list()] == [old_id]
+
+
+def test_recover_marks_orphans_interrupted():
+    store = InMemoryBenchmarkJobRepository()
+    store.add(JobView("o", "running", T0, None, 1, 3, None, None))
+    jobs, *_ = make(job_repo=store)
+    assert jobs.recover() == 1
+    assert jobs.get("o").error_code == "interrupted"
+
+
+def test_repository_failure_never_fails_the_job():
+    jobs, *_ = make(job_repo=InMemoryBenchmarkJobRepository(fail=True))
+    job_id = start(jobs).job_id
+    assert wait_for(jobs, job_id, {"completed"}).completed_runs == 3
+    assert jobs.recover() == 0
+
+
+def test_runner_thread_sees_the_callers_request_id():
+    seen = []
+
+    class Spy:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def validate(self, *a):
+            return self.inner.validate(*a)
+
+        def execute(self, *a, **kw):
+            seen.append(request_id_var.get())
+            return self.inner.execute(*a, **kw)
+
+    jobs, *_ = make(runner_hook=Spy)
+    token = request_id_var.set("rid-123")
+    try:
+        job_id = start(jobs).job_id
+    finally:
+        request_id_var.reset(token)
+    wait_for(jobs, job_id, {"completed"})
+    assert seen == ["rid-123"]

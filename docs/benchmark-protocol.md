@@ -59,6 +59,8 @@ Interpretation rules: CPU is averaged over each interval, so very short bursts b
 
 A failed generation stops the benchmark; the record is stored as `failed` with the observations gathered so far and the error code. A cancelled benchmark (background job) stops before the next generation and is stored as `cancelled` with its partial observations. Neither is silently retried or dropped, and compare warns that such records are incomplete.
 
+**Worker process (v2.3.0).** A benchmark job measures in a fresh child process that loads the pinned model, runs the same procedure and exits. Its record carries `execution: worker_process` in `environment`, and resource figures describe that process. If the worker itself dies or goes silent, the attempt is discarded and the job retries from zero (bounded); samples from a failed attempt are never merged into a record. The first measured run in a fresh process can differ from one in a long-running API; warm-ups apply as before. Compare reports `environment differs` when one record ran in a worker and the other in-process, so such pairs are not like-for-like by default.
+
 ## Statistics
 
 - Basic summary per metric over non-null values: `n`, `min`, `mean`, `median`, `max`.

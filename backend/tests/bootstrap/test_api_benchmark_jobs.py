@@ -39,6 +39,7 @@ def test_start_returns_202_without_text_and_polls_to_completed():
         "total_runs",
         "benchmark_id",
         "error_code",
+        "attempts",
     }
     assert MARKER not in response.text
     final = poll(client, body["job_id"], {"completed"})
@@ -99,3 +100,29 @@ def test_job_endpoint_accepts_200_runs_and_rejects_201_before_any_thread():
     job = start(client, measured_runs=200, warmup_runs=0).json()
     client.post(f"/v1/benchmarks/jobs/{job['job_id']}/cancel")
     poll(client, job["job_id"], {"cancelled", "completed"})
+
+
+def test_startup_marks_a_previous_process_job_interrupted_and_keeps_it_visible(tmp_path):
+    from datetime import UTC, datetime
+
+    from app.application.dto.benchmark_job import JobView
+    from tests.fakes.in_memory_benchmark_job_repository import InMemoryBenchmarkJobRepository
+
+    store = InMemoryBenchmarkJobRepository()
+    store.add(JobView("old", "running", datetime(2026, 12, 18, tzinfo=UTC), None, 1, 3, None, None))
+    from fastapi.testclient import TestClient
+
+    from app.bootstrap.app_factory import create_app
+    from app.bootstrap.container import build_container
+    from app.infrastructure.config.settings import Settings
+
+    container = build_container(
+        Settings(_env_file=None, db_auto_migrate=False),
+        FakeModelExecution(),
+        benchmark_repository=InMemoryBenchmarkRepository(),
+        benchmark_job_repository=store,
+    )
+    with TestClient(create_app(container)) as client:
+        body = client.get("/v1/benchmarks/jobs/old").json()
+        assert (body["status"], body["error_code"]) == ("failed", "interrupted")
+        assert [j["job_id"] for j in client.get("/v1/benchmarks/jobs").json()["items"]] == ["old"]

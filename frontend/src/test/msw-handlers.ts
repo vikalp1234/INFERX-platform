@@ -110,6 +110,7 @@ export const jobBody = {
   total_runs: 5,
   benchmark_id: null,
   error_code: null,
+  attempts: 0,
 };
 
 export const errorBody = (code: string, message: string, requestId = "rid-1") => ({

@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+- **Benchmark worker process (v2.3.0, in progress).** Benchmark jobs (`POST /v1/benchmarks/jobs`) now measure in a supervised child process: a crash, hang or out-of-memory kill there ends the attempt, not the API. The worker sends heartbeats; a silent or vanished worker is retried once from zero (`INFERX_WORKER_MAX_ATTEMPTS`, default 2); a job over `INFERX_WORKER_JOB_TIMEOUT_S` fails without a retry; errors reported by the model are not retried. New job failure codes `worker_crashed` and `worker_timeout`; the job response gains `attempts`. Job status is stored in a new `benchmark_jobs` table (migration 0007, no prompt text), and a job a restart cut short reads `failed` / `interrupted`. The prompt travels only over an in-memory pipe. Records from a worker have `execution: worker_process` in their environment. New counter `worker_attempts_total`. The benchmarks page shows the attempt number and explains the new failure codes. `INFERX_BENCHMARK_EXECUTION=inline` keeps the old in-API behaviour.
+- Limits: only benchmark jobs use the worker (the synchronous benchmark, experiment runs and evaluations still run in the API process); the worker loads its own copy of the model, so model memory is roughly doubled while a job runs; there is no separately deployed worker and no PostgreSQL yet (later v2.3.x).
+
 ### Changed
 - **Frontend theme.** A dark navy theme with violet, blue and pink accents: glass-style cards, gradient navigation and buttons, a gradient page title, and glowing model-state badges. Motion: a slow background glow, a soft rise on every page change, hover lift and glow on cards and buttons, a pulsing ready badge and a shimmer while the model loads or unloads. All motion stops under `prefers-reduced-motion`. The theme is dark only (the light theme is removed). No behaviour, API or data change; no new dependency.
 - The page `<main>` no longer draws a focus ring around the whole page after navigation (it is only a programmatic focus target).

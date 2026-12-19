@@ -125,6 +125,7 @@ class JobResponse(BaseModel):
     total_runs: int
     benchmark_id: str | None
     error_code: str | None
+    attempts: int
 
 
 class JobListResponse(BaseModel):

@@ -51,6 +51,9 @@ def create_app(container: Container | None = None) -> FastAPI:
                 logger.warning("experiment_runs_interrupted", extra={"count": interrupted})
         except InferxError as exc:
             logger.error("experiment_recovery_failed", extra={"error_type": type(exc).__name__})
+        interrupted_jobs = container.benchmark_jobs.recover()
+        if interrupted_jobs:
+            logger.warning("benchmark_jobs_interrupted", extra={"count": interrupted_jobs})
         if container.settings.autoload_model:
             try:
                 container.load_model.execute()

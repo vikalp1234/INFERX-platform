@@ -175,3 +175,27 @@ class NotComparableError(InferxError):
     """Two evaluations cannot be compared; the message is a fixed reason."""
 
     code = "evaluations_not_comparable"
+
+
+class WorkerCrashedError(InferxError):
+    """The benchmark worker process ended without returning a result."""
+
+    code = "worker_crashed"
+
+
+class WorkerTimeoutError(InferxError):
+    """The benchmark worker went silent or ran past its time limit and was stopped."""
+
+    code = "worker_timeout"
+
+    def __init__(self, message: str, *, retryable: bool) -> None:
+        self.retryable = retryable
+        super().__init__(message)
+
+
+class WorkerFailedError(InferxError):
+    """The benchmark worker reported an error; ``code`` is the code it reported."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__("benchmark worker reported an error")

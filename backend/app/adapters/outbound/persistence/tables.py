@@ -118,6 +118,24 @@ class ExperimentRunRow(Base):
     points_done: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class BenchmarkJobRow(Base):
+    """One benchmark job's status. No column can hold prompt or generated text."""
+
+    __tablename__ = "benchmark_jobs"
+    __table_args__ = (Index("ix_benchmark_jobs_created_at", "created_at"),)
+
+    job_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(64))
+    completed_runs: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_runs: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    benchmark_id: Mapped[str | None] = mapped_column(String(64))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+
+
 class EvaluationRunRow(Base):
     """One finished evaluation. No column can hold dataset or generated text."""
 

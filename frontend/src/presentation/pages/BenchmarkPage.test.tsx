@@ -100,7 +100,7 @@ describe("Benchmark form", () => {
 });
 
 function job(over: Partial<BenchmarkJob> = {}): BenchmarkJob {
-  return { jobId: "job-1", status: "running", createdAt: new Date("2026-12-01T10:00:00Z"), label: null, completedRuns: 0, totalRuns: 3, benchmarkId: null, errorCode: null, ...over };
+  return { jobId: "job-1", status: "running", createdAt: new Date("2026-12-01T10:00:00Z"), label: null, completedRuns: 0, totalRuns: 3, benchmarkId: null, errorCode: null, attempts: 0, ...over };
 }
 
 /** A fake job backend whose state the test drives. */
@@ -145,6 +145,31 @@ describe("Running a benchmark as a job", () => {
     expect(screen.queryByText(/Running benchmark…/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/finished/).length).toBeGreaterThan(0);
     expect(runButton()).toBeEnabled();
+  });
+  it("says which worker attempt is running once a retry has started", async () => {
+    const user = userEvent.setup();
+    const { api, state } = jobApi([]);
+    renderApp(api, "/benchmarks");
+    await fill(user);
+    await user.click(runButton());
+    expect(await screen.findByText(/Running benchmark… 0\/3 measured runs/)).toBeInTheDocument();
+    expect(screen.queryByText(/Attempt/)).not.toBeInTheDocument();
+    state.job = { ...(state.job as BenchmarkJob), attempts: 2 };
+    expect(await screen.findByText(/Attempt 2 — 0\/3 measured runs/, undefined, { timeout: 4000 })).toBeInTheDocument();
+  });
+  it.each([
+    ["worker_crashed", /benchmark worker crashed.*API is still running/],
+    ["worker_timeout", /stopped responding or exceeded its time limit/],
+    ["interrupted", /API restarted/],
+  ])("explains the %s failure in plain words", async (code, text) => {
+    const user = userEvent.setup();
+    const { api, state } = jobApi([]);
+    renderApp(api, "/benchmarks");
+    await fill(user);
+    await user.click(runButton());
+    await screen.findByText(/Running benchmark…/);
+    state.job = { ...(state.job as BenchmarkJob), status: "failed", errorCode: code };
+    expect(await screen.findByText(text, undefined, { timeout: 4000 })).toBeInTheDocument();
   });
   it("cancels once, then shows the cancelled record with its partial observations", async () => {
     const user = userEvent.setup();

@@ -303,6 +303,7 @@ export function toJob(data: unknown): BenchmarkJob {
     totalRuns: typeof d["total_runs"] === "number" ? d["total_runs"] : 0,
     benchmarkId: strOrNull(d["benchmark_id"]),
     errorCode: strOrNull(d["error_code"]),
+    attempts: typeof d["attempts"] === "number" ? d["attempts"] : 0,
   };
 }
 

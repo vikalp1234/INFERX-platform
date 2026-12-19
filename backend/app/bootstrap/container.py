@@ -2,8 +2,12 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from app.adapters.outbound.inference.transformers_adapter import TransformersInferenceAdapter
+from app.adapters.outbound.persistence.sqlalchemy_benchmark_job_repository import (
+    SqlAlchemyBenchmarkJobRepository,
+)
 from app.adapters.outbound.persistence.sqlalchemy_benchmark_repository import (
     SqlAlchemyBenchmarkRepository,
 )
@@ -14,7 +18,10 @@ from app.adapters.outbound.persistence.sqlalchemy_experiment_repository import (
     SqlAlchemyExperimentRepository,
 )
 from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
+from app.adapters.outbound.worker.subprocess_worker import SubprocessBenchmarkWorker
+from app.application.ports.outbound.benchmark_job_repository import BenchmarkJobRepository
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
+from app.application.ports.outbound.benchmark_worker import BenchmarkWorkerPort
 from app.application.ports.outbound.evaluation_repository import EvaluationRepository
 from app.application.ports.outbound.experiment_repository import ExperimentRepository
 from app.application.ports.outbound.metrics import MetricsPort
@@ -29,6 +36,7 @@ from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.model_lifecycle import ModelLifecycleService
 from app.application.services.request_gate import RequestGate
 from app.application.services.resource_sampler import ResourceSampler
+from app.application.services.retrying_benchmark_worker import RetryingBenchmarkWorker
 from app.application.services.run_recorder import RunRecorder
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
@@ -51,6 +59,7 @@ from app.application.use_cases.run_history import RunHistory
 from app.application.use_cases.stream_generation import StreamGeneration
 from app.application.use_cases.tokenize_prompt import TokenizePrompt
 from app.application.use_cases.unload_model import UnloadModel
+from app.bootstrap import worker_main
 from app.domain.models.lifecycle import ModelState
 from app.infrastructure.config.settings import Settings
 from app.infrastructure.database.engine import build_engine, build_session_factory
@@ -149,8 +158,19 @@ def build_container(
     resource_probe: ResourceProbePort | None = None,
     experiment_repository: ExperimentRepository | None = None,
     evaluation_repository: EvaluationRepository | None = None,
+    benchmark_job_repository: BenchmarkJobRepository | None = None,
+    benchmark_worker: BenchmarkWorkerPort | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
+    # A worker process builds its own engine, so it is used only with the real engine (or an
+    # explicitly injected worker); tests that inject a fake engine measure in-process.
+    if benchmark_worker is None and execution is None and settings.benchmark_execution == "process":
+        benchmark_worker = SubprocessBenchmarkWorker(
+            partial(worker_main.main, settings=settings),
+            heartbeat_timeout_s=settings.worker_heartbeat_timeout_s,
+            job_timeout_s=settings.worker_job_timeout_s,
+            cancel_grace_s=settings.shutdown_grace_s,
+        )
     execution = execution or _build_execution(settings)
     caps = execution.capabilities()
     dispose: Callable[[], None] = _noop
@@ -159,6 +179,7 @@ def build_container(
         or benchmark_repository is None
         or experiment_repository is None
         or evaluation_repository is None
+        or benchmark_job_repository is None
     ):
         engine = build_engine(settings.database_url)
         dispose = engine.dispose
@@ -167,6 +188,9 @@ def build_container(
         benchmark_repository = benchmark_repository or SqlAlchemyBenchmarkRepository(sessions)
         experiment_repository = experiment_repository or SqlAlchemyExperimentRepository(sessions)
         evaluation_repository = evaluation_repository or SqlAlchemyEvaluationRepository(sessions)
+        benchmark_job_repository = benchmark_job_repository or SqlAlchemyBenchmarkJobRepository(
+            sessions
+        )
     registry = InMemoryMetrics(settings.event_buffer_size)
     recorder = RunRecorder(
         run_repository,
@@ -198,6 +222,22 @@ def build_container(
         guard=guard,
         metrics=registry,
     )
+    job_runner = run_benchmark
+    if benchmark_worker is not None:
+        job_runner = RunBenchmark(
+            execution,
+            limits,
+            gate,
+            lifecycle,
+            benchmark_repository,
+            probe,
+            settings.to_model_spec(),
+            guard=guard,
+            metrics=registry,
+            measurer=RetryingBenchmarkWorker(
+                benchmark_worker, settings.worker_max_attempts, registry
+            ),
+        )
     slot = ExclusiveJobSlot()
     run_evaluation = RunEvaluation(
         execution,
@@ -248,7 +288,9 @@ def build_container(
         benchmark_history=BenchmarkHistory(benchmark_repository),
         compare_benchmarks=CompareBenchmarks(benchmark_repository),
         export_benchmark=ExportBenchmark(benchmark_repository),
-        benchmark_jobs=BenchmarkJobs(run_benchmark, slot=slot, metrics=registry),
+        benchmark_jobs=BenchmarkJobs(
+            job_runner, slot=slot, metrics=registry, repository=benchmark_job_repository
+        ),
         get_resource_snapshot=GetResourceSnapshot(resource_probe),
         experiment_catalog=experiment_catalog,
         experiment_runs=experiment_runs,
