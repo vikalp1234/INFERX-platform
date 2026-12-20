@@ -1,6 +1,8 @@
 # Data model (v1.0.0 Plans A and B)
 
-SQLite, single instance, created and upgraded by Alembic (`backend/migrations`). Default file `backend/data/inferx.db` (git-ignored). Set `INFERX_DATABASE_URL` to change it; `INFERX_DB_AUTO_MIGRATE=true` (default) runs `upgrade head` at API startup. Multi-instance deployments must migrate separately.
+SQLite by default, created and upgraded by Alembic (`backend/migrations`). Default file `backend/data/inferx.db` (git-ignored). Set `INFERX_DATABASE_URL` to change it; `INFERX_DB_AUTO_MIGRATE=true` (default) runs `upgrade head` at API startup. Multi-instance deployments must migrate separately.
+
+**PostgreSQL (v2.3.1).** `INFERX_DATABASE_URL=postgresql+psycopg://USER@HOST:5432/DBNAME` (`postgresql://` and `postgres://` are rewritten to the psycopg 3 driver) runs the same migrations 0001 to 0007 and the same repositories. Install the driver with `uv sync --extra postgres`; without it startup fails with a fixed message naming the extra. Verified on PostgreSQL 16 with psycopg 3 only. All timestamps are stored and returned as UTC whatever the server's timezone (before v2.3.1 an aware connection would have shifted them; SQLite was never affected). JSON columns use the dialect's JSON type. Limits: one API process per database (start-up recovery marks every queued or running job and experiment run `interrupted`, so a second process would mark the first one's); there is no tool to copy an existing SQLite file into PostgreSQL (export what you need through the API); the pool is SQLAlchemy's default with a liveness check (`pool_pre_ping`), not tuned. The URL can hold a password: keep it in the environment or an ignored `.env`, never in a committed file.
 
 ```mermaid
 erDiagram
