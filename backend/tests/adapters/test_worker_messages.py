@@ -108,6 +108,7 @@ MUTATIONS = {
     "negative": mutate(["observations", 0, "total_ms"], -1.0),
     "too many observations": lambda d: d["observations"].extend(copy.deepcopy(d["observations"])),
     "bad index": mutate(["observations", 1, "index"], 7),
+    "completed with a missing observation": lambda d: d["observations"].pop(),
     "offsets decreasing": mutate(["observations", 0, "token_offsets_ns"], [5, 3]),
     "offsets too long": mutate(["observations", 0, "token_offsets_ns"], list(range(300))),
     "offset not int": mutate(["observations", 0, "token_offsets_ns"], [MARKER]),

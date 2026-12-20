@@ -104,6 +104,24 @@ def test_register_beyond_the_cap_is_overloaded():
         broker.register(info("c"))
 
 
+def test_register_at_the_cap_evicts_a_lost_worker_instead_of_refusing():
+    broker = make(max_workers=2, heartbeat_timeout_s=0.2, forget_after_s=60)
+    broker.register(info("a"))
+    broker.register(info("b"))
+    time.sleep(0.3)  # both silent: lost, but not yet forgotten
+    fresh = broker.register(info("c"))
+    assert fresh.state == "idle"
+    assert len(broker.list_workers()) == 2
+
+
+def test_register_at_the_cap_never_evicts_a_live_worker():
+    broker = make(max_workers=2, heartbeat_timeout_s=5.0)
+    broker.register(info("a"))
+    broker.register(info("b"))
+    with pytest.raises(OverloadedError):
+        broker.register(info("c"))
+
+
 def test_run_attempt_without_an_idle_worker_waits_the_heartbeat_timeout_then_fails():
     broker = make()
     started = time.monotonic()

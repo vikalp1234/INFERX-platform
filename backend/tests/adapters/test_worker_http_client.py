@@ -28,6 +28,7 @@ class Script:
         self.status = 200
         self.body = {}
         self.seen = []
+        self.location = None
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -39,10 +40,14 @@ class Script:
                 payload = json.dumps(outer.body).encode()
                 self.send_response(outer.status)
                 self.send_header("content-type", "application/json")
+                if outer.location:
+                    self.send_header("location", outer.location)
                 self.send_header("content-length", str(len(payload) if outer.status != 204 else 0))
                 self.end_headers()
                 if outer.status != 204:
                     self.wfile.write(payload)
+
+            do_GET = do_POST  # noqa: N815 - a redirected POST is followed as a GET
 
             def log_message(self, *args):
                 pass
@@ -138,3 +143,16 @@ def test_only_http_and_https_urls_are_accepted():
     for bad in ("file:///etc/passwd", "ftp://host/", "not a url", ""):
         with pytest.raises(ValueError):
             WorkerApiClient(bad, TOKEN)
+
+
+def test_a_redirect_is_never_followed_so_the_token_goes_to_one_host_only():
+    elsewhere, first = Script(), Script()
+    try:
+        first.status, first.location = 302, elsewhere.url + "/stolen"
+        client = WorkerApiClient(first.url, TOKEN)
+        with pytest.raises(ApiUnreachableError):
+            client.register(INFO)
+        assert len(first.seen) == 1 and elsewhere.seen == []
+    finally:
+        first.close()
+        elsewhere.close()

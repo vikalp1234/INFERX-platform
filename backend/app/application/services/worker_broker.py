@@ -109,6 +109,8 @@ class WorkerBroker:
             now = self._clock()
             self._expire(now)
             if len(self._workers) >= self._config.max_workers:
+                self._evict_one_lost()  # a crash-looping worker must not lock the others out
+            if len(self._workers) >= self._config.max_workers:
                 raise OverloadedError("too many registered workers")
             worker = _Worker(uuid.uuid4().hex, info, now)
             self._workers[worker.worker_id] = worker
@@ -363,6 +365,11 @@ class WorkerBroker:
                 worker.lost = True
             if worker.lost and silent > self._config.forget_after_s:
                 del self._workers[worker_id]
+
+    def _evict_one_lost(self) -> None:
+        lost = [w for w in self._workers.values() if w.lost and w.attempt is None]
+        if lost:
+            del self._workers[min(lost, key=lambda w: w.last_contact).worker_id]
 
     def _state(self, worker: _Worker) -> WorkerState:
         if worker.lost:

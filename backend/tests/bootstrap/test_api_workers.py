@@ -203,6 +203,13 @@ def test_unknown_worker_and_attempt_are_404_and_409():
         assert worker.post(path, {"completed_runs": 0}).status_code == 409
 
 
+def test_a_result_body_is_not_read_or_parsed_before_the_token_is_checked():
+    client, _, _ = make()
+    path = f"{INTERNAL}/{'a' * 32}/attempts/{'b' * 32}/result"
+    reply = client.post(path, content=b"{not json", headers={"content-type": "application/json"})
+    assert reply.status_code == 401 and reply.json()["error"]["code"] == "unauthorized_worker"
+
+
 def test_oversized_and_malformed_result_bodies_are_rejected_and_nothing_is_stored():
     client, _, repo = make()
     with client:

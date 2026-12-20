@@ -24,6 +24,13 @@ from app.domain.exceptions import (
 _PREFIX = "/v1/internal/workers"
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: it would carry the bearer token to another host (or to http)."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
 class ApiUnreachableError(Exception):
     """The API did not answer, or answered with a server error."""
 
@@ -48,6 +55,7 @@ class WorkerApiClient:
         self._base = base_url.rstrip("/")
         self._token = token
         self._timeout_s = timeout_s
+        self._opener = urllib.request.build_opener(_NoRedirect)
 
     def register(self, info: WorkerInfo) -> RegisterReply:
         body = {
@@ -102,7 +110,7 @@ class WorkerApiClient:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout_s or self._timeout_s) as reply:  # noqa: S310
+            with self._opener.open(request, timeout=timeout_s or self._timeout_s) as reply:
                 raw = reply.read()
                 status = reply.status
         except urllib.error.HTTPError as exc:

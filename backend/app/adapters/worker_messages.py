@@ -197,6 +197,8 @@ def decode_record(
     raw = d["observations"]
     if not isinstance(raw, list) or len(raw) > task.measured_runs:
         raise _bad("observations")
+    if status == "completed" and len(raw) != task.measured_runs:
+        raise _bad("observations")  # only a failed or cancelled run may be partial
     observations = []
     for position, item in enumerate(raw):
         o = _dict(item, "observation", _OBSERVATION_KEYS)

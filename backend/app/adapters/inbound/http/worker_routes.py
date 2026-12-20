@@ -9,9 +9,9 @@ logs or echoes it.
 import dataclasses
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Response
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.adapters.inbound.http.dependencies import Deps
 from app.adapters.inbound.http.schemas import (
@@ -27,7 +27,7 @@ from app.adapters.inbound.http.worker_auth import WorkerAuth
 from app.adapters.worker_messages import decode_record, encode_task
 from app.application.dto.worker_view import WorkerInfo, WorkerView
 from app.application.services.worker_broker import WorkerBroker
-from app.domain.exceptions import WorkerNotFoundError
+from app.domain.exceptions import InvalidWorkerMessageError, WorkerNotFoundError
 
 internal_router = APIRouter(prefix="/v1/internal/workers", include_in_schema=False)
 public_router = APIRouter(prefix="/v1")
@@ -37,6 +37,14 @@ def _broker(deps: Deps) -> WorkerBroker:
     if deps.worker_broker is None:
         raise WorkerNotFoundError("worker not found")
     return deps.worker_broker
+
+
+async def _authed_json(request: Request, _: WorkerAuth) -> Any:
+    """The JSON body, read only after the token was accepted (FastAPI reads a Body first)."""
+    try:
+        return await request.json()
+    except ValueError:
+        raise InvalidWorkerMessageError("invalid worker message: body") from None
 
 
 def _view(view: WorkerView) -> WorkerResponse:
@@ -82,8 +90,7 @@ def result(
     worker_id: str,
     attempt_id: str,
     deps: Deps,
-    _: WorkerAuth,
-    body: Any = Body(...),  # noqa: B008 - validated field by field in decode_record
+    body: Annotated[Any, Depends(_authed_json)],  # validated field by field in decode_record
 ) -> Response:
     broker = _broker(deps)
     task = broker.current_task(worker_id, attempt_id)
