@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, field_validator, model_validator
+from pydantic import Field, SecretStr, StringConstraints, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.application.dto.evaluation_limits import EvaluationLimits
@@ -37,11 +37,17 @@ class Settings(BaseSettings):
     eval_max_items: int = Field(default=100, ge=1)
     eval_max_dataset_bytes: int = Field(default=1_048_576, ge=1024)
     event_buffer_size: int = Field(default=200, ge=10, le=2000)
-    benchmark_execution: Literal["process", "inline"] = "process"
+    benchmark_execution: Literal["process", "inline", "remote"] = "process"
     worker_heartbeat_s: float = Field(default=2.0, gt=0)
     worker_heartbeat_timeout_s: float = Field(default=30.0, gt=0)
     worker_job_timeout_s: float = Field(default=1800.0, gt=0)
     worker_max_attempts: int = Field(default=2, ge=1, le=5)
+    worker_token: SecretStr | None = None  # shared secret between the API and standalone workers
+    worker_api_url: str = "http://127.0.0.1:8000"
+    worker_name: str = ""
+    worker_drain_timeout_s: float = Field(default=60.0, gt=0)
+    worker_allow_insecure: bool = False
+    worker_claim_wait_s: float = Field(default=10.0, gt=0, le=60)
 
     @model_validator(mode="after")
     def _heartbeat_timeout_exceeds_interval(self) -> "Settings":

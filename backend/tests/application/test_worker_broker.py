@@ -381,3 +381,18 @@ def test_a_worker_that_asks_for_work_while_holding_an_attempt_has_dropped_it():
     assert broker.claim(worker_id) is None  # asking again means the first attempt was abandoned
     attempt.join()
     assert isinstance(attempt.error, WorkerCrashedError)
+
+
+def test_current_task_and_require_idle():
+    broker = make(heartbeat_timeout_s=5.0)
+    with pytest.raises(WorkerUnavailableError):
+        broker.require_idle()
+    worker_id = broker.register(info()).worker_id
+    broker.require_idle()
+    attempt = Attempt(broker)
+    claimed = claim_soon(broker, worker_id)
+    assert broker.current_task(worker_id, claimed.attempt_id).prompt == TASK.prompt
+    with pytest.raises(StaleAttemptError):
+        broker.current_task(worker_id, "0" * 32)
+    broker.submit_result(worker_id, claimed.attempt_id, real_record())
+    attempt.join()

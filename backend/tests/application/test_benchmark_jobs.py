@@ -248,3 +248,17 @@ def test_runner_thread_sees_the_callers_request_id():
         request_id_var.reset(token)
     wait_for(jobs, job_id, {"completed"})
     assert seen == ["rid-123"]
+
+
+def test_preflight_runs_before_a_job_exists_and_its_error_creates_no_job():
+    from app.domain.exceptions import WorkerUnavailableError
+
+    jobs, *_ = make()
+
+    def refuse():
+        raise WorkerUnavailableError("none")
+
+    jobs._preflight = refuse
+    with pytest.raises(WorkerUnavailableError):
+        start(jobs)
+    assert jobs.list() == []

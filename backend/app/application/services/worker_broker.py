@@ -202,6 +202,16 @@ class WorkerBroker:
             attempt.outcome = ("release", None)
             self._cond.notify_all()
 
+    def current_task(self, worker_id: str, attempt_id: str) -> BenchmarkTask:
+        """The task of the worker's current attempt, for checking its result against it."""
+        with self._cond:
+            return self._owned(worker_id, attempt_id)[1].task
+
+    def require_idle(self) -> None:
+        """Fail fast (``WorkerUnavailableError``) when no worker is connected and idle."""
+        if not self.has_idle():
+            raise WorkerUnavailableError("no benchmark worker is connected and idle")
+
     # ---- views ---------------------------------------------------------------------------
 
     def list_workers(self) -> list[WorkerView]:

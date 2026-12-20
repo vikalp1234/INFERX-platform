@@ -1,6 +1,7 @@
 """Reject oversized request bodies (declared or streamed) with a 413."""
 
-from collections.abc import Mapping
+import re
+from collections.abc import Mapping, Sequence
 
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -16,17 +17,26 @@ class BodyTooLargeError(HTTPException):
 
 class BodyLimitMiddleware:
     def __init__(
-        self, app: ASGIApp, max_bytes: int, overrides: Mapping[str, int] | None = None
+        self,
+        app: ASGIApp,
+        max_bytes: int,
+        overrides: Mapping[str, int] | None = None,
+        pattern_overrides: Sequence[tuple[re.Pattern[str], int]] = (),
     ) -> None:
         self.app = app
         self.max_bytes = max_bytes
         self.overrides = dict(overrides or {})  # exact request path -> its own byte cap
+        self.pattern_overrides = tuple(pattern_overrides)  # path pattern -> its own byte cap
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limit = self.overrides.get(scope.get("path", ""), self.max_bytes)
+        path = scope.get("path", "")
+        limit = self.overrides.get(path, self.max_bytes)
+        for pattern, cap in self.pattern_overrides:
+            if pattern.fullmatch(path):
+                limit = cap
         declared = dict(scope["headers"]).get(b"content-length", b"")
         if declared.isdigit() and int(declared) > limit:
             request_id = scope.get("state", {}).get("request_id") or new_request_id()

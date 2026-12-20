@@ -229,3 +229,9 @@ class InvalidWorkerMessageError(InferxError):
     """A message from a worker is malformed or does not match its task. Never quotes it."""
 
     code = "invalid_worker_message"
+
+
+class UnauthorizedWorkerError(InferxError):
+    """A worker request carried no valid worker token. Never says why."""
+
+    code = "unauthorized_worker"
