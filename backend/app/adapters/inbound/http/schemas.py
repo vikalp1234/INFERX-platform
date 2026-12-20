@@ -221,6 +221,62 @@ class MetricComparisonResponse(BaseModel):
     delta_percent: float | None
 
 
+class BaselineRequest(BaseModel):
+    benchmark_id: str
+
+
+class BaselineResponse(BaseModel):
+    name: str
+    benchmark_id: str
+    created_at: datetime
+
+
+class BaselineListResponse(BaseModel):
+    items: list[BaselineResponse]
+
+
+class MetricJudgementResponse(BaseModel):
+    metric: str
+    direction: str
+    n_baseline: int
+    n_candidate: int
+    median_baseline: float | None
+    median_candidate: float | None
+    difference: float | None
+    difference_percent: float | None
+    interval_low: float | None
+    interval_high: float | None
+    verdict: str
+
+
+class RegressionResponse(BaseModel):
+    baseline_name: str
+    baseline_id: str
+    candidate_id: str
+    tolerance_percent: float
+    method: str
+    confidence: float
+    resamples: int
+    comparable: bool
+    reasons: list[str]
+    warnings: list[str]
+    metrics: list[MetricJudgementResponse]
+
+
+class CostResponse(BaseModel):
+    benchmark_id: str
+    estimate: bool
+    hourly_price: float
+    currency: str
+    n_observations: int
+    mean_decode_tps: float | None
+    mean_total_ms: float | None
+    cost_per_million_output_tokens: float | None
+    cost_per_request: float | None
+    assumptions: list[str]
+    environment: dict[str, str]
+
+
 class ComparisonResponse(BaseModel):
     a: str
     b: str

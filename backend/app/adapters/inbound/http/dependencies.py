@@ -12,8 +12,10 @@ from app.application.services.evaluation_jobs import EvaluationJobs
 from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.worker_broker import WorkerBroker
 from app.application.use_cases.benchmark_history import BenchmarkHistory
+from app.application.use_cases.check_regression import CheckRegression
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
 from app.application.use_cases.compare_evaluations import CompareEvaluations
+from app.application.use_cases.estimate_cost import EstimateCost
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
 from app.application.use_cases.evaluation_history import EvaluationHistory
 from app.application.use_cases.experiment_catalog import ExperimentCatalog
@@ -24,6 +26,7 @@ from app.application.use_cases.get_experiment_results import GetExperimentResult
 from app.application.use_cases.get_model_status import GetModelStatus
 from app.application.use_cases.get_observability import GetObservability
 from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
+from app.application.use_cases.manage_baselines import ManageBaselines
 from app.application.use_cases.model_control import ModelControl
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.application.use_cases.run_history import RunHistory
@@ -56,6 +59,9 @@ class ApiDependencies:
     export_evaluation: ExportEvaluation
     evaluation_limits: EvaluationLimits
     get_observability: GetObservability
+    manage_baselines: ManageBaselines
+    check_regression: CheckRegression
+    estimate_cost: EstimateCost
     worker_broker: WorkerBroker | None = None
     worker_token: SecretStr | None = None
     model_spec: ModelSpec | None = None

@@ -5,13 +5,19 @@ from fastapi import APIRouter, Query, Response
 
 from app.adapters.inbound.http.dependencies import Deps
 from app.adapters.inbound.http.schemas import (
+    BaselineListResponse,
+    BaselineRequest,
+    BaselineResponse,
     BenchmarkListResponse,
     BenchmarkObservationResponse,
     BenchmarkRequest,
     BenchmarkResponse,
     ComparisonResponse,
+    CostResponse,
     MetricComparisonResponse,
+    MetricJudgementResponse,
     MetricSummaryResponse,
+    RegressionResponse,
     ResourceSummaryResponse,
 )
 from app.application.use_cases.compare_benchmarks import BenchmarkComparison
@@ -115,6 +121,73 @@ def list_benchmarks(
         total=page.total,
         limit=limit,
         offset=offset,
+    )
+
+
+# The static paths below are declared before /benchmarks/{benchmark_id} so that "compare",
+# "baselines", "regression" and "cost" are not read as an ID.
+@benchmarks_router.put("/benchmarks/baselines/{name}", response_model=BaselineResponse)
+def put_baseline(name: str, body: BaselineRequest, deps: Deps) -> BaselineResponse:
+    return BaselineResponse(
+        **dataclasses.asdict(deps.manage_baselines.put(name, body.benchmark_id))
+    )
+
+
+@benchmarks_router.get("/benchmarks/baselines", response_model=BaselineListResponse)
+def list_baselines(deps: Deps) -> BaselineListResponse:
+    return BaselineListResponse(
+        items=[BaselineResponse(**dataclasses.asdict(b)) for b in deps.manage_baselines.list()]
+    )
+
+
+@benchmarks_router.get("/benchmarks/baselines/{name}", response_model=BaselineResponse)
+def get_baseline(name: str, deps: Deps) -> BaselineResponse:
+    return BaselineResponse(**dataclasses.asdict(deps.manage_baselines.get(name)))
+
+
+@benchmarks_router.delete("/benchmarks/baselines/{name}", status_code=204)
+def delete_baseline(name: str, deps: Deps) -> Response:
+    deps.manage_baselines.delete(name)
+    return Response(status_code=204)
+
+
+@benchmarks_router.get("/benchmarks/regression", response_model=RegressionResponse)
+def check_regression(
+    baseline: str,
+    candidate: str,
+    deps: Deps,
+    tolerance_percent: Annotated[float, Query(ge=0, le=100)] = 5.0,
+) -> RegressionResponse:
+    result = deps.check_regression.execute(baseline, candidate, tolerance_percent)
+    return RegressionResponse(
+        baseline_name=result.baseline_name,
+        baseline_id=result.baseline_id,
+        candidate_id=result.candidate_id,
+        tolerance_percent=result.tolerance_percent,
+        method=result.method,
+        confidence=result.confidence,
+        resamples=result.resamples,
+        comparable=result.comparable,
+        reasons=list(result.reasons),
+        warnings=list(result.warnings),
+        metrics=[MetricJudgementResponse(**dataclasses.asdict(m)) for m in result.metrics],
+    )
+
+
+@benchmarks_router.get("/benchmarks/cost", response_model=CostResponse)
+def estimate_cost(
+    benchmark_id: str,
+    hourly_price: Annotated[float, Query(gt=0, le=1_000_000)],
+    currency: Annotated[str, Query(pattern="^[A-Z]{3}$")],
+    deps: Deps,
+) -> CostResponse:
+    result = deps.estimate_cost.execute(benchmark_id, hourly_price, currency)
+    return CostResponse(
+        benchmark_id=result.benchmark_id,
+        estimate=result.estimate,
+        assumptions=list(result.assumptions),
+        environment=dict(result.environment),
+        **dataclasses.asdict(result.cost),
     )
 
 
