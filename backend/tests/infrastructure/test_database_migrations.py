@@ -178,3 +178,24 @@ def test_0005_creates_experiment_tables_and_tags_without_touching_rows(tmp_path)
     inspector = inspect(engine)
     assert "experiments" not in inspector.get_table_names()
     assert "experiment_id" not in {c["name"] for c in inspector.get_columns("benchmark_runs")}
+
+
+def test_0008_creates_and_drops_only_the_baselines_table(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    url = f"sqlite:///{tmp_path / 'm8.db'}"
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).parents[2] / "migrations"))
+    config.attributes["url"] = url
+    command.upgrade(config, "0007")
+    engine = build_engine(url)
+    assert "benchmark_baselines" not in inspect(engine).get_table_names()
+    command.upgrade(config, "0008")
+    tables = set(inspect(engine).get_table_names())
+    assert {"benchmark_baselines", "benchmark_runs", "benchmark_jobs"} <= tables
+    command.downgrade(config, "0007")
+    tables = set(inspect(engine).get_table_names())
+    assert "benchmark_baselines" not in tables and "benchmark_runs" in tables
