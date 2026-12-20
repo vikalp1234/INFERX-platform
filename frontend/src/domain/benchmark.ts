@@ -146,6 +146,9 @@ export interface BenchmarkJob {
   attempts: number;
 }
 
+/** Shown when no standalone benchmark worker is connected. */
+export const WORKER_UNAVAILABLE_TEXT = "No benchmark worker is connected. Start one with python -m app.worker, or use the default in-process mode.";
+
 /** Plain-words reason for a failed job, so the page does not show a bare error code. */
 export function jobFailureMessage(code: string | null): string {
   switch (code) {
@@ -153,6 +156,8 @@ export function jobFailureMessage(code: string | null): string {
       return "The benchmark worker crashed. The API is still running.";
     case "worker_timeout":
       return "The benchmark worker stopped responding or exceeded its time limit.";
+    case "worker_unavailable":
+      return WORKER_UNAVAILABLE_TEXT;
     case "interrupted":
       return "The API restarted while this benchmark was running, so it was stopped.";
     default:

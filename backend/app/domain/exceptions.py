@@ -199,3 +199,39 @@ class WorkerFailedError(InferxError):
     def __init__(self, code: str) -> None:
         self.code = code
         super().__init__("benchmark worker reported an error")
+
+
+class WorkerUnavailableError(InferxError):
+    """No benchmark worker is connected and idle."""
+
+    code = "worker_unavailable"
+
+
+class WorkerNotFoundError(InferxError):
+    """No registered benchmark worker with that ID (it may have been forgotten)."""
+
+    code = "worker_not_found"
+
+
+class ModelMismatchError(InferxError):
+    """A worker's model or revision differs from the API's pinned model."""
+
+    code = "model_mismatch"
+
+
+class StaleAttemptError(InferxError):
+    """The attempt is no longer current (lease lost, cancelled or finished)."""
+
+    code = "stale_attempt"
+
+
+class InvalidWorkerMessageError(InferxError):
+    """A message from a worker is malformed or does not match its task. Never quotes it."""
+
+    code = "invalid_worker_message"
+
+
+class UnauthorizedWorkerError(InferxError):
+    """A worker request carried no valid worker token. Never says why."""
+
+    code = "unauthorized_worker"

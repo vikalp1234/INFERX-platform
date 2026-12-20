@@ -161,6 +161,7 @@ describe("Running a benchmark as a job", () => {
     ["worker_crashed", /benchmark worker crashed.*API is still running/],
     ["worker_timeout", /stopped responding or exceeded its time limit/],
     ["interrupted", /API restarted/],
+    ["worker_unavailable", /No benchmark worker is connected/],
   ])("explains the %s failure in plain words", async (code, text) => {
     const user = userEvent.setup();
     const { api, state } = jobApi([]);
@@ -237,6 +238,16 @@ describe("Running a benchmark as a job", () => {
     expect(alert).toHaveTextContent(message);
     expect(alert).toHaveTextContent("Request ID: rid-77");
     expect(runButton()).toBeEnabled();
+  });
+  it("tells the user how to connect a worker when none is available", async () => {
+    const user = userEvent.setup();
+    const startBenchmarkJob = vi.fn(() => Promise.reject(new ApiError("worker_unavailable", "no benchmark worker is connected and idle", 503, "rid-78")));
+    renderApp(benchApi([], { startBenchmarkJob }).api, "/benchmarks");
+    await fill(user);
+    await user.click(runButton());
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("No benchmark worker is connected. Start one with python -m app.worker, or use the default in-process mode.");
+    expect(alert).toHaveTextContent("Request ID: rid-78");
   });
   it("does not crash when the start resolves after navigating away", async () => {
     const user = userEvent.setup();

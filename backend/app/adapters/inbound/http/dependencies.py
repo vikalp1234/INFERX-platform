@@ -4,11 +4,13 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Depends, Request
+from pydantic import SecretStr
 
 from app.application.dto.evaluation_limits import EvaluationLimits
 from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.services.evaluation_jobs import EvaluationJobs
 from app.application.services.experiment_runs import ExperimentRuns
+from app.application.services.worker_broker import WorkerBroker
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
 from app.application.use_cases.compare_evaluations import CompareEvaluations
@@ -27,6 +29,7 @@ from app.application.use_cases.run_benchmark import RunBenchmark
 from app.application.use_cases.run_history import RunHistory
 from app.application.use_cases.stream_generation import StreamGeneration
 from app.application.use_cases.tokenize_prompt import TokenizePrompt
+from app.domain.models.model_spec import ModelSpec
 
 
 @dataclass
@@ -53,6 +56,13 @@ class ApiDependencies:
     export_evaluation: ExportEvaluation
     evaluation_limits: EvaluationLimits
     get_observability: GetObservability
+    worker_broker: WorkerBroker | None = None
+    worker_token: SecretStr | None = None
+    model_spec: ModelSpec | None = None
+    max_output_tokens: int = 256
+    worker_heartbeat_s: float = 2.0
+    worker_heartbeat_timeout_s: float = 30.0
+    worker_claim_wait_s: float = 10.0
 
 
 def get_api_dependencies(request: Request) -> ApiDependencies:

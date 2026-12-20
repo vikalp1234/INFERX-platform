@@ -34,10 +34,12 @@ from app.application.services.evaluation_jobs import EvaluationJobs
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.model_lifecycle import ModelLifecycleService
+from app.application.services.remote_benchmark_worker import RemoteBenchmarkWorker
 from app.application.services.request_gate import RequestGate
 from app.application.services.resource_sampler import ResourceSampler
 from app.application.services.retrying_benchmark_worker import RetryingBenchmarkWorker
 from app.application.services.run_recorder import RunRecorder
+from app.application.services.worker_broker import BrokerConfig, WorkerBroker
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
 from app.application.use_cases.compare_evaluations import CompareEvaluations
@@ -105,6 +107,7 @@ class Container:
     export_evaluation: ExportEvaluation
     metrics: MetricsPort
     get_observability: GetObservability
+    worker_broker: WorkerBroker | None = None
     dispose: Callable[[], None] = _noop
 
     def shutdown(self, grace_s: float) -> None:
@@ -162,6 +165,25 @@ def build_container(
     benchmark_worker: BenchmarkWorkerPort | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
+    worker_broker: WorkerBroker | None = None
+    if settings.benchmark_execution == "remote":
+        token = settings.worker_token
+        if token is None or len(token.get_secret_value()) < 32:
+            # Checked here, not in Settings: a pydantic error would print the rejected value.
+            raise ValueError(
+                "INFERX_WORKER_TOKEN must be set to at least 32 characters for remote workers"
+            )
+        worker_broker = WorkerBroker(
+            BrokerConfig(
+                heartbeat_timeout_s=settings.worker_heartbeat_timeout_s,
+                job_timeout_s=settings.worker_job_timeout_s,
+                cancel_grace_s=settings.shutdown_grace_s,
+                claim_wait_s=settings.worker_claim_wait_s,
+            ),
+            settings.to_model_spec(),
+        )
+        if benchmark_worker is None:
+            benchmark_worker = RemoteBenchmarkWorker(worker_broker)
     # A worker process builds its own engine, so it is used only with the real engine (or an
     # explicitly injected worker); tests that inject a fake engine measure in-process.
     if benchmark_worker is None and execution is None and settings.benchmark_execution == "process":
@@ -289,7 +311,11 @@ def build_container(
         compare_benchmarks=CompareBenchmarks(benchmark_repository),
         export_benchmark=ExportBenchmark(benchmark_repository),
         benchmark_jobs=BenchmarkJobs(
-            job_runner, slot=slot, metrics=registry, repository=benchmark_job_repository
+            job_runner,
+            slot=slot,
+            metrics=registry,
+            repository=benchmark_job_repository,
+            preflight=None if worker_broker is None else worker_broker.require_idle,
         ),
         get_resource_snapshot=GetResourceSnapshot(resource_probe),
         experiment_catalog=experiment_catalog,
@@ -303,4 +329,5 @@ def build_container(
         metrics=registry,
         get_observability=GetObservability(registry),
         dispose=dispose,
+        worker_broker=worker_broker,
     )

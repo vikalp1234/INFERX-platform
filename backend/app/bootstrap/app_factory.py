@@ -1,4 +1,5 @@
 import logging
+import re
 import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,6 +24,7 @@ from app.adapters.inbound.http.runs import runs_router
 from app.adapters.inbound.http.stream import stream_router
 from app.adapters.inbound.http.system import system_router
 from app.adapters.inbound.http.tokenize import tokenize_router
+from app.adapters.inbound.http.worker_routes import internal_router, public_router
 from app.bootstrap.container import Container, build_container
 from app.domain.exceptions import InferxError, PersistenceUnavailableError
 from app.infrastructure.config.settings import Settings
@@ -30,6 +32,8 @@ from app.infrastructure.database.migrate import upgrade_to_head
 from app.infrastructure.observability.logging import configure_logging
 
 logger = logging.getLogger(__name__)
+
+_WORKER_RESULT_PATH = re.compile(r"/v1/internal/workers/[0-9a-f]{32}/attempts/[0-9a-f]{32}/result")
 
 
 def create_app(container: Container | None = None) -> FastAPI:
@@ -95,6 +99,13 @@ def create_app(container: Container | None = None) -> FastAPI:
         export_evaluation=container.export_evaluation,
         evaluation_limits=container.settings.to_evaluation_limits(),
         get_observability=container.get_observability,
+        worker_broker=container.worker_broker,
+        worker_token=container.settings.worker_token,
+        model_spec=container.settings.to_model_spec(),
+        max_output_tokens=container.settings.max_new_tokens,
+        worker_heartbeat_s=container.settings.worker_heartbeat_s,
+        worker_heartbeat_timeout_s=container.settings.worker_heartbeat_timeout_s,
+        worker_claim_wait_s=container.settings.worker_claim_wait_s,
     )
     # Added last = outermost: the request ID is set before anything else runs.
     # A dataset upload is larger than any other body: only its route gets a larger cap
@@ -103,6 +114,8 @@ def create_app(container: Container | None = None) -> FastAPI:
         BodyLimitMiddleware,
         max_bytes=container.settings.max_body_bytes,
         overrides={"/v1/evaluations/jobs": container.settings.eval_max_dataset_bytes * 2 + 65536},
+        # A worker's result carries every raw observation; only its route gets the larger cap.
+        pattern_overrides=[(_WORKER_RESULT_PATH, 4 * 1024 * 1024)],
     )
     # Between the body limit and the request ID: it sees the ID and also records 413s.
     app.add_middleware(AccessLogMiddleware, metrics=container.metrics)
@@ -121,4 +134,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     app.include_router(evaluations_router)
     app.include_router(system_router)
     app.include_router(observability_router)
+    app.include_router(public_router)
+    if container.worker_broker is not None:
+        app.include_router(internal_router)
     return app

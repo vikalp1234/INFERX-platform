@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.inference.generation import GenerationConfig
 
@@ -554,3 +554,59 @@ class FailureEventListResponse(_ObservabilityModel):
     items: list[FailureEventResponse]
     dropped: int
     capacity: int
+
+
+_NAME = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+
+
+class WorkerRegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: str = Field(pattern=_NAME)
+    engine: str = Field(min_length=1, max_length=64)
+    engine_version: str = Field(min_length=1, max_length=64)
+    model_id: str = Field(min_length=1, max_length=256)
+    revision: str = Field(min_length=1, max_length=64)
+
+
+class WorkerRegisterResponse(BaseModel):
+    worker_id: str
+    heartbeat_s: float
+    heartbeat_timeout_s: float
+    claim_wait_s: float
+
+
+class WorkerHeartbeatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    completed_runs: int = Field(ge=0, le=1000)
+
+
+class WorkerHeartbeatResponse(BaseModel):
+    cancel: bool
+
+
+class WorkerErrorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    code: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
+
+
+class WorkerResponse(BaseModel):
+    worker_id: str
+    name: str
+    state: str
+    engine: str
+    engine_version: str
+    model_id: str
+    revision: str
+    started_at: datetime
+    last_contact_age_s: float
+    current_attempt_id: str | None
+    jobs_completed: int
+    jobs_failed: int
+    last_error_code: str | None
+
+
+class WorkerListResponse(BaseModel):
+    items: list[WorkerResponse]

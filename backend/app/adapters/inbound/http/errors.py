@@ -26,10 +26,12 @@ from app.domain.exceptions import (
     InvalidExperimentError,
     InvalidGenerationConfigError,
     InvalidPromptError,
+    InvalidWorkerMessageError,
     ModelBusyError,
     ModelLoadError,
     ModelLoadingError,
     ModelLoadTimeoutError,
+    ModelMismatchError,
     ModelNotLoadedError,
     ModelUnloadTimeoutError,
     NotComparableError,
@@ -39,7 +41,11 @@ from app.domain.exceptions import (
     RequestCancelledError,
     ResourcesUnavailableError,
     RunNotFoundError,
+    StaleAttemptError,
+    UnauthorizedWorkerError,
     UnsupportedCapabilityError,
+    WorkerNotFoundError,
+    WorkerUnavailableError,
 )
 
 
@@ -75,6 +81,18 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 422, "invalid_request", str(exc)
     if isinstance(exc, InvalidDatasetError):
         return 422, "invalid_dataset", str(exc)
+    if isinstance(exc, UnauthorizedWorkerError):
+        return 401, "unauthorized_worker", "worker token missing or not accepted"
+    if isinstance(exc, InvalidWorkerMessageError):
+        return 422, "invalid_worker_message", str(exc)
+    if isinstance(exc, ModelMismatchError):
+        return 409, "model_mismatch", "worker model or revision differs from the API's"
+    if isinstance(exc, StaleAttemptError):
+        return 409, "stale_attempt", "attempt is no longer current"
+    if isinstance(exc, WorkerNotFoundError):
+        return 404, "worker_not_found", "worker not found"
+    if isinstance(exc, WorkerUnavailableError):
+        return 503, "worker_unavailable", "no benchmark worker is connected and idle"
     if isinstance(exc, NotComparableError):
         return 422, "evaluations_not_comparable", str(exc)
     if isinstance(exc, EvaluationNotFoundError):

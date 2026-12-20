@@ -78,7 +78,9 @@ class BenchmarkJobs:
         slot: ExclusiveJobSlot | None = None,
         metrics: MetricsPort | None = None,
         repository: BenchmarkJobRepository | None = None,
+        preflight: Callable[[], None] | None = None,
     ) -> None:
+        self._preflight = preflight
         self._repository = repository
         self._metrics: MetricsPort = metrics or NoopMetrics()
         self._slot = slot or ExclusiveJobSlot()
@@ -97,6 +99,8 @@ class BenchmarkJobs:
         label: str | None,
     ) -> JobView:
         self._runner.validate(prompt, config, warmup_runs, measured_runs, label)
+        if self._preflight is not None:
+            self._preflight()  # for example: is a worker connected? Fails before a job exists
         with self._lock:
             if not self._slot.try_acquire():
                 raise OverloadedError("a benchmark is already running")
