@@ -31,7 +31,8 @@ class BenchmarkComparison:
     warnings: tuple[str, ...]
 
 
-def _warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ...]:
+def comparison_warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ...]:
+    """Fixed-text comparability warnings for two records (shared with the regression check)."""
     found: list[str] = []
     checks = (
         (a.model_id != b.model_id, "model differs between the two benchmarks"),
@@ -82,7 +83,7 @@ class CompareBenchmarks:
             metrics.append(
                 MetricComparison(name, sa[name].n, sb[name].n, mean_a, mean_b, delta, percent)
             )
-        return BenchmarkComparison(a_id, b_id, tuple(metrics), _warnings(a, b))
+        return BenchmarkComparison(a_id, b_id, tuple(metrics), comparison_warnings(a, b))
 
     def _get(self, benchmark_id: str) -> BenchmarkRecord:
         record = self._repository.get(benchmark_id)
