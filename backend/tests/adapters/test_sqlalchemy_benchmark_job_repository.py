@@ -8,12 +8,13 @@ from app.domain.exceptions import PersistenceUnavailableError
 from app.infrastructure.database.engine import build_engine, build_session_factory
 from app.infrastructure.database.migrate import upgrade_to_head
 from tests.contract.benchmark_job_repository_contract import BenchmarkJobRepositoryContract, job
+from tests.database import database_url
 from tests.fakes.in_memory_benchmark_job_repository import InMemoryBenchmarkJobRepository
 
 
 class TestSqlAlchemyBenchmarkJobRepository(BenchmarkJobRepositoryContract):
     def make_repo(self, tmp_path):
-        url = f"sqlite:///{tmp_path / 'inferx.db'}"
+        url = database_url(tmp_path)
         upgrade_to_head(url)
         return SqlAlchemyBenchmarkJobRepository(build_session_factory(build_engine(url)))
 
@@ -24,7 +25,7 @@ class TestInMemoryBenchmarkJobRepository(BenchmarkJobRepositoryContract):
 
 
 def test_unmigrated_database_maps_to_persistence_unavailable_without_leaking(tmp_path):
-    url = f"sqlite:///{tmp_path / 'raw.db'}"
+    url = database_url(tmp_path, "raw.db")
     repo = SqlAlchemyBenchmarkJobRepository(build_session_factory(build_engine(url)))
     with pytest.raises(PersistenceUnavailableError) as info:
         repo.add(job())

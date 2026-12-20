@@ -1,6 +1,7 @@
 import sqlite3
 
 import pytest
+from sqlalchemy import inspect
 
 from app.adapters.outbound.persistence.sqlalchemy_evaluation_repository import (
     SqlAlchemyEvaluationRepository,
@@ -12,6 +13,7 @@ from tests.contract.evaluation_repository_contract import (
     EvaluationRepositoryContract,
     make_evaluation,
 )
+from tests.database import database_url, sqlite_only
 
 EXPECTED_COLUMNS = {
     "evaluation_id", "created_at", "label", "status", "error_code", "model_id", "revision",
@@ -23,13 +25,13 @@ EXPECTED_COLUMNS = {
 
 class TestSqlAlchemyEvaluationRepository(EvaluationRepositoryContract):
     def make_repo(self, tmp_path):
-        url = f"sqlite:///{tmp_path / 'inferx.db'}"
+        url = database_url(tmp_path)
         upgrade_to_head(url)
         return SqlAlchemyEvaluationRepository(build_session_factory(build_engine(url)))
 
 
 def test_unmigrated_database_maps_to_persistence_unavailable_without_leaking(tmp_path):
-    url = f"sqlite:///{tmp_path / 'raw.db'}"
+    url = database_url(tmp_path, "raw.db")
     repo = SqlAlchemyEvaluationRepository(build_session_factory(build_engine(url)))
     with pytest.raises(PersistenceUnavailableError) as info:
         repo.add(make_evaluation())
@@ -37,14 +39,16 @@ def test_unmigrated_database_maps_to_persistence_unavailable_without_leaking(tmp
 
 
 def test_migration_creates_only_the_documented_columns(tmp_path):
-    path = tmp_path / "inferx.db"
-    upgrade_to_head(f"sqlite:///{path}")
-    with sqlite3.connect(path) as db:
-        columns = {row[1] for row in db.execute("PRAGMA table_info(evaluation_runs)")}
+    url = database_url(tmp_path)
+    upgrade_to_head(url)
+    engine = build_engine(url)
+    columns = {c["name"] for c in inspect(engine).get_columns("evaluation_runs")}
+    engine.dispose()
     # A text column added later (a prompt, a reference or an output) fails this test.
     assert columns == EXPECTED_COLUMNS
 
 
+@sqlite_only
 def test_migration_from_0005_keeps_benchmark_rows(tmp_path):
     from alembic import command
     from alembic.config import Config
