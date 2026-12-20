@@ -112,6 +112,14 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **Read-only, process-local, not persisted.** Two GET routes; the figures reset on restart and say so.
 - **Still no authentication.** Anyone who can reach the API can read the metrics and the recent failure events (request IDs, routes, status codes and error codes, no content). Keep it on loopback or a trusted network.
 
+### 18. PostgreSQL (v2.3.1)
+
+- **The database URL is a secret.** It can hold a password. It is read from the environment only, and an unsupported or unreachable URL stops with a fixed message: the URL, host, user and password are never in an error, a log line or a response (tested with a marker password and an unreachable host). Pydantic validation errors would print a rejected value, so the URL is checked in the engine builder, not in `Settings`.
+- **Same privacy rule.** No table has a column for prompt or generated text; a test scans every row of every table on PostgreSQL after real runs.
+- **CI uses trust authentication** for its throwaway service container (no password anywhere in the workflow). Never use that for a real database.
+- **No new network surface.** The API is a client of the database; INFERX opens no new port.
+- **Still no multi-tenant isolation or authentication** (v3.3 and v4.0).
+
 ### 17. Benchmark worker process (v2.3.0)
 
 - **New trust boundary: API to worker.** The worker is a child process the API starts itself (`spawn`) and talks to over an anonymous in-memory pipe. There is no listening port, no worker credential and nothing on the network. It runs with the API's own privileges, so it is a crash boundary, **not a sandbox**.

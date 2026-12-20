@@ -34,6 +34,35 @@ jobs:
       - run: uv run lint-imports
       - run: uv run pytest -q
 
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: inferx_test
+          POSTGRES_DB: inferx_test
+          # Throwaway test database in a service container: no password is set or needed.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inferx_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      INFERX_TEST_DATABASE_URL: postgresql+psycopg://inferx_test@localhost:5432/inferx_test
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv python install 3.12
+      - run: uv sync --frozen --extra postgres
+      - run: uv run pytest -q tests/adapters tests/infrastructure tests/bootstrap/test_postgres_privacy.py
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

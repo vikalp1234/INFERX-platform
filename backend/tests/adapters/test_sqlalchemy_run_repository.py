@@ -6,10 +6,11 @@ from app.domain.exceptions import PersistenceUnavailableError
 from app.infrastructure.database.engine import build_engine, build_session_factory
 from app.infrastructure.database.migrate import upgrade_to_head
 from tests.contract.run_repository_contract import RunRepositoryContract, make_record
+from tests.database import database_url, sqlite_only
 
 
 def sqlite_url(tmp_path, name="inferx.db"):
-    return f"sqlite:///{tmp_path / name}"
+    return database_url(tmp_path, name)
 
 
 class TestSqlAlchemyRunRepository(RunRepositoryContract):
@@ -19,6 +20,7 @@ class TestSqlAlchemyRunRepository(RunRepositoryContract):
         return SqlAlchemyRunRepository(build_session_factory(build_engine(url)))
 
 
+@sqlite_only
 def test_pragmas_are_applied_on_new_connections(tmp_path):
     engine = build_engine(sqlite_url(tmp_path))
     with engine.connect() as conn:

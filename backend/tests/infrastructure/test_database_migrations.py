@@ -7,10 +7,11 @@ from app.adapters.outbound.persistence.tables import Base
 from app.domain.exceptions import PersistenceUnavailableError
 from app.infrastructure.database.engine import build_engine
 from app.infrastructure.database.migrate import upgrade_to_head
+from tests.database import database_url
 
 
 def test_upgrade_creates_table_and_is_idempotent(tmp_path):
-    url = f"sqlite:///{tmp_path / 'a.db'}"
+    url = database_url(tmp_path, "a.db")
     upgrade_to_head(url)
     upgrade_to_head(url)
     tables = set(inspect(build_engine(url)).get_table_names())
@@ -18,7 +19,7 @@ def test_upgrade_creates_table_and_is_idempotent(tmp_path):
 
 
 def test_migrated_schema_matches_orm_metadata(tmp_path):
-    url = f"sqlite:///{tmp_path / 'b.db'}"
+    url = database_url(tmp_path, "b.db")
     upgrade_to_head(url)
     with build_engine(url).connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)

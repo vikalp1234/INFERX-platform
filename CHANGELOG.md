@@ -5,6 +5,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- **PostgreSQL support (v2.3.1).** `INFERX_DATABASE_URL=postgresql+psycopg://…` runs the same migrations (0001 to 0007) and repositories on PostgreSQL 16; `postgresql://` and `postgres://` are rewritten to the psycopg 3 driver. The driver is the optional `postgres` extra (`uv sync --extra postgres`); without it startup fails with a fixed message. An unsupported scheme or an unreachable database stops with a message that never contains the URL, host or password. `pool_pre_ping` recovers from a dropped connection. SQLite remains the default and is unchanged. A new CI job `postgres` runs the database tests against a PostgreSQL 16 service container, and the repository, migration and privacy tests can run on either database (`INFERX_TEST_DATABASE_URL`).
+- Limits: verified on PostgreSQL 16 and psycopg 3 only; one API process per database; no tool to copy SQLite data across; no pool tuning.
+
+### Fixed
+- **Timestamps on an aware connection.** `UTCDateTime` relabelled an aware value as UTC instead of converting it, which would have shifted every stored time by the server's timezone offset on PostgreSQL (found by a spike; SQLite was never affected).
+
+### Added
 - **Benchmark worker process (v2.3.0, in progress).** Benchmark jobs (`POST /v1/benchmarks/jobs`) now measure in a supervised child process: a crash, hang or out-of-memory kill there ends the attempt, not the API. The worker sends heartbeats; a silent or vanished worker is retried once from zero (`INFERX_WORKER_MAX_ATTEMPTS`, default 2); a job over `INFERX_WORKER_JOB_TIMEOUT_S` fails without a retry; errors reported by the model are not retried. New job failure codes `worker_crashed` and `worker_timeout`; the job response gains `attempts`. Job status is stored in a new `benchmark_jobs` table (migration 0007, no prompt text), and a job a restart cut short reads `failed` / `interrupted`. The prompt travels only over an in-memory pipe. Records from a worker have `execution: worker_process` in their environment. New counter `worker_attempts_total`. The benchmarks page shows the attempt number and explains the new failure codes. `INFERX_BENCHMARK_EXECUTION=inline` keeps the old in-API behaviour.
 - Limits: only benchmark jobs use the worker (the synchronous benchmark, experiment runs and evaluations still run in the API process); the worker loads its own copy of the model, so model memory is roughly doubled while a job runs; there is no separately deployed worker and no PostgreSQL yet (later v2.3.x).
 
