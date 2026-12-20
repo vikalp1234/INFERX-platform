@@ -9,6 +9,7 @@ import os
 
 import pytest
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
 POSTGRES_URL = os.environ.get("INFERX_TEST_DATABASE_URL") or None
 
@@ -24,6 +25,10 @@ sqlite_only = pytest.mark.skipif(is_postgres(), reason="SQLite-specific behaviou
 
 
 def reset_postgres_schema(url: str) -> None:
+    # This drops everything in the database, so refuse one that is not named as a test database.
+    name = (make_url(url).database or "").lower()
+    if "test" not in name and "scratch" not in name:
+        raise RuntimeError("refusing to reset a database whose name does not contain 'test'")
     engine = create_engine(url)
     try:
         with engine.begin() as conn:

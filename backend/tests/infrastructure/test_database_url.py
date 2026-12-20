@@ -8,6 +8,7 @@ from app.infrastructure.database.url import normalize_database_url
     [
         ("sqlite:///./data/inferx.db", "sqlite:///./data/inferx.db"),
         ("sqlite://", "sqlite://"),
+        ("sqlite+pysqlite:///./data/x.db", "sqlite+pysqlite:///./data/x.db"),
         ("postgresql+psycopg://u@h:5432/d", "postgresql+psycopg://u@h:5432/d"),
         ("postgresql://u@h/d", "postgresql+psycopg://u@h/d"),
         ("postgres://u@h/d?sslmode=require", "postgresql+psycopg://u@h/d?sslmode=require"),
