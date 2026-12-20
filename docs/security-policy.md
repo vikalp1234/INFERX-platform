@@ -112,6 +112,16 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **Read-only, process-local, not persisted.** Two GET routes; the figures reset on restart and say so.
 - **Still no authentication.** Anyone who can reach the API can read the metrics and the recent failure events (request IDs, routes, status codes and error codes, no content). Keep it on loopback or a trusted network.
 
+### 19. Standalone benchmark worker (v2.3.2)
+
+- **A second trust boundary: worker to API.** In `remote` mode a worker process, possibly on another machine, talks to the API over HTTP with a shared bearer token (`INFERX_WORKER_TOKEN`, at least 32 characters, environment only). The token is compared by digest in constant time, never logged, never in an error, a response, the OpenAPI document or a metric label; the worker refuses plain `http://` to a non-loopback host unless told to accept the risk. A missing and a wrong token get the same fixed 401, and failures are counted (`worker_auth_failures_total`), not described.
+- **The prompt leaves the API in one place only:** the response to a claim request. It is never stored, logged or listed; the worker list, the job routes and the metrics show no prompt. A test scans the database, API logs, public routes and the worker's own output for a marker string.
+- **The token holder is trusted.** INFERX validates a result's shape, size and identity (counts, model, revision, prompt hash) and replaces the record's ID and time, but cannot tell a fabricated measurement from a real one. A stolen token means fabricated results and the ability to read each prompt of the next jobs. Rotate by restarting both sides.
+- **Prompts travel in clear text over plain HTTP.** Fine on loopback; otherwise put TLS in front.
+- **Internal routes exist only in `remote` mode** and are hidden from the OpenAPI document (their route templates still appear in the open observability metrics). They are bounded: 16 workers, 4 MiB on the result route, a closed set of fields.
+- **No sandbox.** A worker runs with its own privileges. Stale attempts are rejected by ID, so a worker that was given up on cannot add a second record.
+- **Still no user authentication or tenant isolation** (v3.3, v4.0).
+
 ### 18. PostgreSQL (v2.3.1)
 
 - **The database URL is a secret.** It can hold a password. It is read from the environment only, and an unsupported or unreachable URL stops with a fixed message: the URL, host, user and password are never in an error, a log line or a response (tested with a marker password and an unreachable host). Pydantic validation errors would print a rejected value, so the URL is checked in the engine builder, not in `Settings`.

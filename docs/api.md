@@ -117,6 +117,15 @@ Catalogue: counters `http_requests_total{route,method,status_class}` (`status_cl
 
 Setting: `INFERX_EVENT_BUFFER_SIZE` (default 200, valid 10 to 2000; outside that the server does not start). `dropped` counts events evicted since start.
 
+## Benchmark workers (v2.3.2)
+
+With `INFERX_BENCHMARK_EXECUTION=remote` benchmark jobs run on standalone workers (see [worker-operations.md](worker-operations.md)). `POST /v1/benchmarks/jobs` is then 503 `worker_unavailable` when no worker is connected and idle; the jobs routes are otherwise unchanged (`attempts` counts claims). The records carry `execution: remote_worker` and `worker: <name>` in `environment`.
+
+**Public, read-only:**
+- `GET /v1/workers` returns `{items: [...]}`; `GET /v1/workers/{worker_id}` returns one item (404 `worker_not_found`). An item has `worker_id`, `name`, `state` (`idle|busy|draining|lost`), `engine`, `engine_version`, `model_id`, `revision`, `started_at`, `last_contact_age_s`, `current_attempt_id`, `jobs_completed`, `jobs_failed`, `last_error_code`. No prompt, token or address. The list is in memory and empty outside `remote` mode.
+
+**Internal (worker to API; only mounted in `remote` mode; not in the OpenAPI document; may change without notice).** Every request needs `Authorization: Bearer <INFERX_WORKER_TOKEN>`; otherwise 401 `unauthorized_worker` (the same answer for a missing and a wrong token). Under `/v1/internal/workers`: `POST /register` (name, engine, engine version, model and revision; 409 `model_mismatch` if they differ from the API's; 429 when 16 workers are registered), `POST /{id}/claim` (long poll up to `INFERX_WORKER_CLAIM_WAIT_S`; 204 or the task, which is the only place a prompt leaves the API), `POST /{id}/attempts/{attempt}/heartbeat` (reply `{cancel}`), `.../result` (the record; body cap 4 MiB on this route only; 422 `invalid_worker_message` when it disagrees with the task; the API assigns the record's ID and time), `.../error` (a stable code), `.../release`, `POST /{id}/drain`, `POST /{id}/deregister`. A report for an attempt that is no longer current is 409 `stale_attempt`; an unknown worker is 404 `worker_not_found`.
+
 ## Streaming (SSE)
 
 `Content-Type: text/event-stream`. Events:
@@ -156,6 +165,11 @@ Always `{"error": {"code", "message", "request_id"}}`; `request_id` equals the `
 | 429 | `overloaded` | all slots busy and the waiting room is full (`Retry-After: 1`); inside an already-started stream a wait timeout becomes an `error` event with this code |
 | 500 | `inference_failed` | runtime failure during generation |
 | 500 | `internal_error` | anything unexpected |
+| 503 | `worker_unavailable` | remote mode and no benchmark worker is connected and idle (job start), or none came back in time for a retry (job error code) |
+| 404 | `worker_not_found` | unknown or forgotten worker ID |
+| 401 | `unauthorized_worker` | internal worker routes without a valid worker token |
+| 409 | `model_mismatch` / `stale_attempt` | worker registers with another model or revision / reports for an attempt that is no longer current |
+| 422 | `invalid_worker_message` | a worker's result disagrees with its task or is malformed (nothing is stored) |
 | 404 / 405 | `not_found` / `method_not_allowed` | unknown route / method |
 
 ## Request IDs
