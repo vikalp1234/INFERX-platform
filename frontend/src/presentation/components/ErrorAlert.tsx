@@ -1,4 +1,5 @@
 import { ApiError } from "../../domain/api-error";
+import { WORKER_UNAVAILABLE_TEXT } from "../../domain/benchmark";
 
 export interface Failure {
   message: string;
@@ -6,7 +7,10 @@ export interface Failure {
 }
 
 export function toFailure(err: unknown): Failure {
-  if (err instanceof ApiError) return { message: err.message, requestId: err.requestId };
+  if (err instanceof ApiError) {
+    const message = err.code === "worker_unavailable" ? WORKER_UNAVAILABLE_TEXT : err.message;
+    return { message, requestId: err.requestId };
+  }
   return { message: "Something went wrong.", requestId: null };
 }
 

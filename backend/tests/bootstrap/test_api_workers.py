@@ -299,3 +299,13 @@ def test_release_and_drain_and_deregister_routes():
         assert client.get("/v1/workers").json()["items"][0]["state"] == "draining"
         assert worker.post(f"/{worker.worker_id}/deregister").status_code == 204
         assert client.get("/v1/workers").json()["items"] == []
+
+
+def test_failed_token_checks_are_counted_without_any_header_content():
+    client, container, _ = make()
+    for headers in ({}, {"Authorization": "Bearer wrong-" + "y" * 40}):
+        client.post(f"{INTERNAL}/register", json={}, headers=headers)
+    counters = client.get("/v1/observability/summary").json()["counters"]
+    series = [c for c in counters if c["name"] == "worker_auth_failures_total"]
+    assert series and series[0]["value"] == 2 and series[0].get("labels", {}) == {}
+    assert "wrong-" not in client.get("/v1/observability/summary").text
