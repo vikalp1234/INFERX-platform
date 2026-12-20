@@ -8,7 +8,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class UTCDateTime(TypeDecorator[datetime]):
-    """Store UTC; always return timezone-aware UTC (SQLite drops tzinfo)."""
+    """Store UTC; always return timezone-aware UTC (SQLite drops tzinfo, PostgreSQL keeps it)."""
 
     impl = DateTime(timezone=True)
     cache_ok = True
@@ -21,7 +21,11 @@ class UTCDateTime(TypeDecorator[datetime]):
         return value.astimezone(UTC)
 
     def process_result_value(self, value: datetime | None, dialect: Any) -> datetime | None:
-        return None if value is None else value.replace(tzinfo=UTC)
+        if value is None:
+            return None
+        # SQLite returns naive values (stored as UTC); PostgreSQL returns aware values in the
+        # session's timezone, which must be converted, not relabelled.
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
 class Base(DeclarativeBase):
