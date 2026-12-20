@@ -189,6 +189,10 @@ def test_a_prompt_marker_never_reaches_a_response_or_a_log(caplog):
                 params={"benchmark_id": ids[0], "hourly_price": 1, "currency": "EUR"},
             ).text,
         ]
+        texts += [
+            client.get("/v1/observability/summary").text,
+            client.get("/v1/observability/events").text,
+        ]
     assert all(t for t in texts)
     assert MARKER not in " ".join(texts) + caplog.text
 
