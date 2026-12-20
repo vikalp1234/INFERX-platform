@@ -10,9 +10,12 @@ import { BenchmarkForm } from "../components/BenchmarkForm";
 import { ComparisonView } from "../components/ComparisonView";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ErrorAlert, toFailure } from "../components/ErrorAlert";
+import { CostPanel } from "../components/CostPanel";
 import { MetricValue } from "../components/MetricValue";
+import { RegressionPanel } from "../components/RegressionPanel";
 
 const DEMO_REASON = "Benchmarks cannot be run in demo mode.";
+const ANALYSIS_DEMO_REASON = "Regression checks and cost estimates are unavailable in demo mode.";
 const PAGE = { limit: 50, offset: 0 };
 
 export function BenchmarkPage() {
@@ -122,6 +125,12 @@ export function BenchmarkPage() {
         />
       ) : null}
       {remove.isError ? <ErrorAlert failure={toFailure(remove.error)} /> : null}
+      {detail.isSuccess ? (
+        <>
+          <RegressionPanel benchmarkId={detail.data.benchmarkId} disabledReason={demo ? ANALYSIS_DEMO_REASON : null} />
+          <CostPanel benchmarkId={detail.data.benchmarkId} disabledReason={demo ? ANALYSIS_DEMO_REASON : null} />
+        </>
+      ) : null}
 
       {items.length >= 2 ? (
         <section aria-labelledby={`${id}-cmp`} className="grid grid-cols-1 gap-3">

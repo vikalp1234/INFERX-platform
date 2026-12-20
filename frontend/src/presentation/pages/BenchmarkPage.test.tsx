@@ -589,3 +589,35 @@ describe("Resources during the measured runs", () => {
     expect(await axe(without.container)).toHaveNoViolations();
   });
 });
+
+describe("Regression check and cost estimate on the page", () => {
+  it("shows both panels for the selected record and runs a regression through the API", async () => {
+    const user = userEvent.setup();
+    const baseline = { name: "main", benchmarkId: "base", createdAt: new Date("2026-12-22T09:00:00Z") };
+    const { api } = benchApi([rec("a")], {
+      listBaselines: vi.fn(() => Promise.resolve([baseline])),
+      checkRegression: vi.fn(() =>
+        Promise.resolve({ baselineName: "main", baselineId: "base", candidateId: "a", tolerancePercent: 5, method: "m", confidence: 0.95, resamples: 2000, comparable: false, reasons: ["model differs"], warnings: [], metrics: [] }),
+      ),
+    });
+    renderApp(api, "/benchmarks");
+    expect(screen.queryByRole("heading", { name: "Regression check" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /View label-a/ }));
+    expect(await screen.findByRole("heading", { name: "Regression check" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Cost estimate" })).toBeInTheDocument();
+    await screen.findByRole("option", { name: "main" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Baseline" }), "main");
+    await user.click(screen.getByRole("button", { name: "Check against baseline" }));
+    expect(await screen.findByText("model differs")).toBeInTheDocument();
+    expect(api.checkRegression).toHaveBeenCalledWith("main", "a", 5);
+  });
+
+  it("is disabled in demo mode with the reason shown", async () => {
+    const user = userEvent.setup();
+    renderApp(new DemoInferxApi(), "/benchmarks");
+    await user.click(await screen.findByRole("button", { name: /View demo 120 runs/ }));
+    expect((await screen.findAllByText(/unavailable in demo mode/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Estimate cost" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save this record as baseline" })).toBeDisabled();
+  });
+});

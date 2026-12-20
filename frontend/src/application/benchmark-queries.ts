@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Baseline, CostResult, RegressionResult } from "../domain/regression";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../domain/api-error";
 import { type BenchmarkComparison, type BenchmarkJob, type BenchmarkPage, type BenchmarkRecord, type BenchmarkRequest, isJobActive } from "../domain/benchmark";
@@ -153,5 +154,37 @@ export function useDeleteBenchmark() {
   return useMutation<void, Error, string>({
     mutationFn: (id) => api.deleteBenchmark(id),
     onSettled: () => client.invalidateQueries({ queryKey: [LIST_KEY] }),
+  });
+}
+
+export function useBaselines() {
+  const api = useApi();
+  return useQuery<Baseline[]>({
+    queryKey: ["baselines", api.mode],
+    queryFn: () => api.listBaselines(),
+    retry: false,
+  });
+}
+
+export function useSaveBaseline() {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation<Baseline, Error, { name: string; benchmarkId: string }>({
+    mutationFn: ({ name, benchmarkId }) => api.putBaseline(name, benchmarkId),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["baselines"] }),
+  });
+}
+
+export function useRegressionCheck() {
+  const api = useApi();
+  return useMutation<RegressionResult, Error, { baseline: string; candidate: string; tolerancePercent: number }>({
+    mutationFn: ({ baseline, candidate, tolerancePercent }) => api.checkRegression(baseline, candidate, tolerancePercent),
+  });
+}
+
+export function useCostEstimate() {
+  const api = useApi();
+  return useMutation<CostResult, Error, { benchmarkId: string; hourlyPrice: number; currency: string }>({
+    mutationFn: ({ benchmarkId, hourlyPrice, currency }) => api.estimateCost(benchmarkId, hourlyPrice, currency),
   });
 }
