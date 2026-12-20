@@ -396,3 +396,13 @@ def test_current_task_and_require_idle():
         broker.current_task(worker_id, "0" * 32)
     broker.submit_result(worker_id, claimed.attempt_id, real_record())
     attempt.join()
+
+
+def test_a_result_reports_its_run_count_as_progress_even_without_a_heartbeat():
+    broker = make(heartbeat_timeout_s=5.0)
+    worker_id = broker.register(info()).worker_id
+    attempt = Attempt(broker)
+    claimed = claim_soon(broker, worker_id)
+    broker.submit_result(worker_id, claimed.attempt_id, real_record())  # no heartbeat before it
+    attempt.join()
+    assert attempt.progress and attempt.progress[-1] == 3

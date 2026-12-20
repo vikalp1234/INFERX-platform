@@ -178,6 +178,7 @@ class WorkerBroker:
         with self._cond:
             worker, attempt = self._owned(worker_id, attempt_id)
             self._contact(worker)
+            attempt.progress = max(attempt.progress, len(record.observations))
             attempt.outcome = ("result", record)
             if record.status == "failed":
                 worker.jobs_failed += 1
