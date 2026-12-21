@@ -21,6 +21,9 @@ ASSUMPTIONS: tuple[str, ...] = (
     "The hourly price is the one you entered; INFERX has no price list.",
     "Model load time, idle time, storage and network are not included.",
     "Batching and concurrency are not included.",
+    "Cost per million output tokens uses the mean decode rate, which leaves out the first token "
+    "(time to first token, including prefill); cost per request uses the full request time, "
+    "so it is the higher, more complete figure.",
     "The numbers describe only the hardware and software in this record's environment.",
 )
 

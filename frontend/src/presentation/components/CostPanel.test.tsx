@@ -87,4 +87,23 @@ describe("CostPanel", () => {
     expect(screen.getByText(/unavailable in demo mode/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Estimate cost" })).toBeDisabled();
   });
+
+  it("does not show an estimate for another record after the selection changes", async () => {
+    const api = makeApi({ estimateCost: vi.fn(() => Promise.resolve(RESULT)) });
+    const client = testQueryClient();
+    const tree = (id: string) => (
+      <QueryClientProvider client={client}>
+        <ApiProvider api={api}>
+          <CostPanel benchmarkId={id} disabledReason={null} />
+        </ApiProvider>
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const view = render(tree("b1"));
+    await user.type(screen.getByRole("textbox", { name: "Hourly price" }), "3.6");
+    await user.click(screen.getByRole("button", { name: "Estimate cost" }));
+    expect(await screen.findByText("Estimate, not a measurement")).toBeInTheDocument();
+    view.rerender(tree("b9"));
+    expect(screen.queryByText("Estimate, not a measurement")).not.toBeInTheDocument();
+  });
 });

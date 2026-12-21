@@ -10,7 +10,7 @@ export function CostPanel({ benchmarkId, disabledReason }: { benchmarkId: string
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [problem, setProblem] = useState<string | null>(null);
-  const result = cost.data;
+  const result = cost.data?.benchmarkId === benchmarkId ? cost.data : undefined; // an estimate belongs to one record
 
   const run = () => {
     const message = validateCostInput(price, currency);

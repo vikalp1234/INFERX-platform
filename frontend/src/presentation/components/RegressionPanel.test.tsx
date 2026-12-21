@@ -146,4 +146,23 @@ describe("RegressionPanel", () => {
     expect(screen.getByRole("button", { name: "Save this record as baseline" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Baseline" })).toBeDisabled();
   });
+
+  it("does not show a verdict for another record after the selection changes", async () => {
+    const api = makeApi({ listBaselines: vi.fn(() => Promise.resolve([baseline])), checkRegression: vi.fn(() => Promise.resolve(RESULT)) });
+    const tree = (id: string) => (
+      <QueryClientProvider client={client}>
+        <ApiProvider api={api}>
+          <RegressionPanel benchmarkId={id} disabledReason={null} />
+        </ApiProvider>
+      </QueryClientProvider>
+    );
+    const client = testQueryClient();
+    const user = userEvent.setup();
+    const view = render(tree("b2"));
+    await pickMain(user);
+    await user.click(screen.getByRole("button", { name: /check against baseline/i }));
+    expect(await screen.findByText("Regression")).toBeInTheDocument();
+    view.rerender(tree("b3"));
+    expect(screen.queryByText("Regression")).not.toBeInTheDocument();
+  });
 });

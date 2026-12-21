@@ -17,7 +17,7 @@ export function RegressionPanel({ benchmarkId, disabledReason }: { benchmarkId: 
   const names = baselines.data ?? [];
   const toleranceError = validateTolerance(tolerance);
   const nameError = name !== "" && !BASELINE_NAME.test(name) ? "Use letters, digits, dot, dash or underscore, starting with a letter or digit (up to 64)." : null;
-  const result = check.data;
+  const result = check.data?.candidateId === benchmarkId ? check.data : undefined; // a verdict belongs to one record
 
   return (
     <section aria-labelledby={`${id}-h`} className="grid grid-cols-1 gap-3">

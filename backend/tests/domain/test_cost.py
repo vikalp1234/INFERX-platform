@@ -52,3 +52,8 @@ def test_the_assumptions_are_fixed_and_name_the_main_exclusions():
     assert len(ASSUMPTIONS) >= 5
     for word in ("idle", "batching", "model load", "storage", "network", "100%"):
         assert word in text
+
+
+def test_the_assumptions_say_the_per_token_cost_covers_decode_only():
+    text = " ".join(ASSUMPTIONS).lower()
+    assert "decode" in text and "first token" in text
