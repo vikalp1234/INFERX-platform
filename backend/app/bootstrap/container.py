@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from functools import partial
 
 from app.adapters.outbound.inference.transformers_adapter import TransformersInferenceAdapter
+from app.adapters.outbound.persistence.sqlalchemy_baseline_repository import (
+    SqlAlchemyBaselineRepository,
+)
 from app.adapters.outbound.persistence.sqlalchemy_benchmark_job_repository import (
     SqlAlchemyBenchmarkJobRepository,
 )
@@ -19,6 +22,7 @@ from app.adapters.outbound.persistence.sqlalchemy_experiment_repository import (
 )
 from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
 from app.adapters.outbound.worker.subprocess_worker import SubprocessBenchmarkWorker
+from app.application.ports.outbound.baseline_repository import BaselineRepository
 from app.application.ports.outbound.benchmark_job_repository import BenchmarkJobRepository
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.benchmark_worker import BenchmarkWorkerPort
@@ -41,8 +45,10 @@ from app.application.services.retrying_benchmark_worker import RetryingBenchmark
 from app.application.services.run_recorder import RunRecorder
 from app.application.services.worker_broker import BrokerConfig, WorkerBroker
 from app.application.use_cases.benchmark_history import BenchmarkHistory
+from app.application.use_cases.check_regression import CheckRegression
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
 from app.application.use_cases.compare_evaluations import CompareEvaluations
+from app.application.use_cases.estimate_cost import EstimateCost
 from app.application.use_cases.estimate_kv_cache import EstimateKvCache
 from app.application.use_cases.evaluation_history import EvaluationHistory
 from app.application.use_cases.experiment_catalog import ExperimentCatalog
@@ -54,6 +60,7 @@ from app.application.use_cases.get_model_status import GetModelStatus
 from app.application.use_cases.get_observability import GetObservability
 from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.load_model import LoadModel
+from app.application.use_cases.manage_baselines import ManageBaselines
 from app.application.use_cases.model_control import ModelControl
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.application.use_cases.run_evaluation import RunEvaluation
@@ -107,6 +114,9 @@ class Container:
     export_evaluation: ExportEvaluation
     metrics: MetricsPort
     get_observability: GetObservability
+    manage_baselines: ManageBaselines
+    check_regression: CheckRegression
+    estimate_cost: EstimateCost
     worker_broker: WorkerBroker | None = None
     dispose: Callable[[], None] = _noop
 
@@ -162,6 +172,7 @@ def build_container(
     experiment_repository: ExperimentRepository | None = None,
     evaluation_repository: EvaluationRepository | None = None,
     benchmark_job_repository: BenchmarkJobRepository | None = None,
+    baseline_repository: BaselineRepository | None = None,
     benchmark_worker: BenchmarkWorkerPort | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
@@ -202,6 +213,7 @@ def build_container(
         or experiment_repository is None
         or evaluation_repository is None
         or benchmark_job_repository is None
+        or baseline_repository is None
     ):
         engine = build_engine(settings.database_url)
         dispose = engine.dispose
@@ -213,6 +225,8 @@ def build_container(
         benchmark_job_repository = benchmark_job_repository or SqlAlchemyBenchmarkJobRepository(
             sessions
         )
+        baseline_repository = baseline_repository or SqlAlchemyBaselineRepository(sessions)
+    manage_baselines = ManageBaselines(benchmark_repository, baseline_repository)
     registry = InMemoryMetrics(settings.event_buffer_size)
     recorder = RunRecorder(
         run_repository,
@@ -328,6 +342,9 @@ def build_container(
         export_evaluation=ExportEvaluation(evaluation_repository),
         metrics=registry,
         get_observability=GetObservability(registry),
+        manage_baselines=manage_baselines,
+        check_regression=CheckRegression(benchmark_repository, manage_baselines),
+        estimate_cost=EstimateCost(benchmark_repository),
         dispose=dispose,
         worker_broker=worker_broker,
     )

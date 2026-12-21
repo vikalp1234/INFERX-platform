@@ -122,3 +122,7 @@ Keys: `inferx_version` (`unknown` when the backend is not installed as a package
 ## Measurement provenance
 
 Stored timings are adapter-observed (`measured`) with the v0.2.0 boundaries (see [inference mechanics](inference-mechanics.md)). `source` is always `live`; demo data is never written here.
+
+## Benchmark baselines (v3.2.0)
+
+One table, `benchmark_baselines` (migration 0008): `name` (PK, up to 64 characters), `benchmark_id` and `created_at`. A name pointing at a benchmark record; no column can hold prompt or generated text (a test pins the column list). There is no foreign key: a baseline whose record has been deleted is removed the next time baselines are read. At most 100 rows.

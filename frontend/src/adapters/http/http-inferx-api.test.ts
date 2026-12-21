@@ -141,3 +141,73 @@ describe("HttpInferxApi errors", () => {
     await expect(api.getModelStatus()).rejects.toMatchObject({ code: "network_error", status: 0 });
   });
 });
+
+describe("HttpInferxApi baselines, regression and cost", () => {
+  const baselineBody = { name: "main", benchmark_id: "b1", created_at: "2026-12-22T09:00:00Z" };
+
+  it("puts, lists and deletes baselines", async () => {
+    let putBody: unknown = null;
+    server.use(
+      http.put(`${BASE}/v1/benchmarks/baselines/main`, async ({ request }) => {
+        putBody = await request.json();
+        return HttpResponse.json(baselineBody);
+      }),
+      http.get(`${BASE}/v1/benchmarks/baselines`, () => HttpResponse.json({ items: [baselineBody] })),
+      http.delete(`${BASE}/v1/benchmarks/baselines/main`, () => new HttpResponse(null, { status: 204 })),
+    );
+    const saved = await api.putBaseline("main", "b1");
+    expect(putBody).toEqual({ benchmark_id: "b1" });
+    expect(saved).toEqual({ name: "main", benchmarkId: "b1", createdAt: new Date("2026-12-22T09:00:00Z") });
+    expect(await api.listBaselines()).toEqual([saved]);
+    await expect(api.deleteBaseline("main")).resolves.toBeUndefined();
+  });
+
+  it("maps a regression result and sends the query", async () => {
+    let query = "";
+    server.use(
+      http.get(`${BASE}/v1/benchmarks/regression`, ({ request }) => {
+        query = new URL(request.url).search;
+        return HttpResponse.json({
+          baseline_name: "main",
+          baseline_id: "b1",
+          candidate_id: "b2",
+          tolerance_percent: 5,
+          method: "m",
+          confidence: 0.95,
+          resamples: 2000,
+          comparable: true,
+          reasons: [],
+          warnings: ["w"],
+          metrics: [{ metric: "total_ms", direction: "lower", n_baseline: 20, n_candidate: 20, median_baseline: 100, median_candidate: 130, difference: 30, difference_percent: 30, interval_low: 20, interval_high: 40, verdict: "regression" }],
+        });
+      }),
+    );
+    const result = await api.checkRegression("main", "b2", 5);
+    expect(query).toBe("?baseline=main&candidate=b2&tolerance_percent=5");
+    expect(result.metrics[0]).toMatchObject({ metric: "total_ms", nBaseline: 20, medianCandidate: 130, differencePercent: 30, intervalLow: 20, verdict: "regression" });
+    expect(result.warnings).toEqual(["w"]);
+  });
+
+  it("refuses a verdict it does not know", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/regression`, () => HttpResponse.json({ baseline_name: "m", baseline_id: "a", candidate_id: "b", method: "m", metrics: [{ metric: "total_ms", verdict: "great" }] })));
+    await expect(api.checkRegression("m", "b", 5)).rejects.toMatchObject({ code: "unexpected_response" });
+  });
+
+  it("maps a cost result and sends the query", async () => {
+    let query = "";
+    server.use(
+      http.get(`${BASE}/v1/benchmarks/cost`, ({ request }) => {
+        query = new URL(request.url).search;
+        return HttpResponse.json({ benchmark_id: "b1", estimate: true, hourly_price: 3.6, currency: "USD", n_observations: 5, mean_decode_tps: 100, mean_total_ms: 2000, cost_per_million_output_tokens: 10, cost_per_request: 0.002, assumptions: ["a"], environment: { device: "cpu" } });
+      }),
+    );
+    const result = await api.estimateCost("b1", 3.6, "USD");
+    expect(query).toBe("?benchmark_id=b1&hourly_price=3.6&currency=USD");
+    expect(result).toMatchObject({ estimate: true, costPerMillionOutputTokens: 10, costPerRequest: 0.002, assumptions: ["a"], environment: { device: "cpu" } });
+  });
+
+  it("turns an error envelope into an ApiError", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/cost`, () => HttpResponse.json(errorBody("benchmark_not_completed", "only a completed benchmark can be used"), { status: 422 })));
+    await expect(api.estimateCost("b1", 1, "USD")).rejects.toMatchObject({ code: "benchmark_not_completed", status: 422 });
+  });
+});

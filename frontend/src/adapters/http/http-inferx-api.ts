@@ -9,8 +9,9 @@ import type { RunDetail, RunPage, RunQuery } from "../../domain/run";
 import type { FailureEventPage, ObservabilitySummary } from "../../domain/observability";
 import type { SystemResources } from "../../domain/resources";
 import type { TokenizeResult } from "../../domain/tokenize";
+import type { Baseline, CostResult, RegressionResult } from "../../domain/regression";
 import { type SseMessage, parseSse } from "./sse";
-import { toBenchmark, toEvaluation, toEvaluationComparison, toEvaluationJob, toEvaluationJobList, toEvaluationPage, toEvaluators, toSampleDatasets, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult, toFailureEventPage, toObservabilitySummary } from "./mappers";
+import { toBenchmark, toEvaluation, toEvaluationComparison, toEvaluationJob, toEvaluationJobList, toEvaluationPage, toEvaluators, toSampleDatasets, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toBaseline, toBaselineList, toCost, toRegression, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult, toFailureEventPage, toObservabilitySummary } from "./mappers";
 
 export function generateBody(req: GenerateRequest): Record<string, unknown> {
   return {
@@ -167,6 +168,29 @@ export class HttpInferxApi implements InferxApi {
   async compareBenchmarks(a: string, b: string): Promise<BenchmarkComparison> {
     const params = new URLSearchParams({ a, b });
     return toComparison(await this.request(`/v1/benchmarks/compare?${params.toString()}`));
+  }
+
+  async putBaseline(name: string, benchmarkId: string): Promise<Baseline> {
+    const init = { ...jsonInit({ benchmark_id: benchmarkId }), method: "PUT" };
+    return toBaseline(await this.request(`/v1/benchmarks/baselines/${encodeURIComponent(name)}`, init));
+  }
+
+  async listBaselines(): Promise<Baseline[]> {
+    return toBaselineList(await this.request("/v1/benchmarks/baselines"));
+  }
+
+  async deleteBaseline(name: string): Promise<void> {
+    await this.fetchOk(`/v1/benchmarks/baselines/${encodeURIComponent(name)}`, { method: "DELETE" });
+  }
+
+  async checkRegression(baseline: string, candidate: string, tolerancePercent: number): Promise<RegressionResult> {
+    const params = new URLSearchParams({ baseline, candidate, tolerance_percent: String(tolerancePercent) });
+    return toRegression(await this.request(`/v1/benchmarks/regression?${params.toString()}`));
+  }
+
+  async estimateCost(benchmarkId: string, hourlyPrice: number, currency: string): Promise<CostResult> {
+    const params = new URLSearchParams({ benchmark_id: benchmarkId, hourly_price: String(hourlyPrice), currency });
+    return toCost(await this.request(`/v1/benchmarks/cost?${params.toString()}`));
   }
 
   async deleteBenchmark(id: string): Promise<void> {

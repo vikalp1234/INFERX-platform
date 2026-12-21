@@ -31,6 +31,7 @@ import type { SystemResources } from "../../domain/resources";
 import type { GenerationMetrics } from "../../domain/generation";
 import type { RunDetail, RunKind, RunPage, RunStatus, RunSummary } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
+import type { Baseline, CostResult, MetricJudgement, RegressionResult, RegressionVerdict } from "../../domain/regression";
 import type { Json } from "./dto";
 
 const bad = (what: string) => new ApiError("unexpected_response", `unexpected ${what} from the API`, 200);
@@ -615,4 +616,74 @@ function toFailureEvent(v: unknown): FailureEvent {
 export function toFailureEventPage(data: unknown): FailureEventPage {
   const d = asRecord(data, "failure events");
   return { items: arr(d["items"]).map(toFailureEvent), dropped: num0(d["dropped"]), capacity: num0(d["capacity"]), source: "live" };
+}
+
+export function toBaseline(data: unknown): Baseline {
+  const d = asRecord(data, "baseline");
+  const createdAt = new Date(str(d["created_at"], "baseline"));
+  if (Number.isNaN(createdAt.getTime())) throw bad("baseline");
+  return { name: str(d["name"], "baseline"), benchmarkId: str(d["benchmark_id"], "baseline"), createdAt };
+}
+
+export function toBaselineList(data: unknown): Baseline[] {
+  const d = asRecord(data, "baselines");
+  if (!Array.isArray(d["items"])) throw bad("baselines");
+  return d["items"].map(toBaseline);
+}
+
+const VERDICTS: readonly RegressionVerdict[] = ["regression", "improvement", "no_detectable_change", "insufficient_data"];
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+function toJudgement(data: unknown): MetricJudgement {
+  const m = asRecord(data, "regression metric");
+  const verdict = str(m["verdict"], "regression metric") as RegressionVerdict;
+  if (!VERDICTS.includes(verdict)) throw bad("regression metric");
+  return {
+    metric: str(m["metric"], "regression metric") as BenchmarkMetricKey,
+    direction: m["direction"] === "higher" ? "higher" : "lower",
+    nBaseline: typeof m["n_baseline"] === "number" ? m["n_baseline"] : 0,
+    nCandidate: typeof m["n_candidate"] === "number" ? m["n_candidate"] : 0,
+    medianBaseline: numOrNull(m["median_baseline"]),
+    medianCandidate: numOrNull(m["median_candidate"]),
+    difference: numOrNull(m["difference"]),
+    differencePercent: numOrNull(m["difference_percent"]),
+    intervalLow: numOrNull(m["interval_low"]),
+    intervalHigh: numOrNull(m["interval_high"]),
+    verdict,
+  };
+}
+
+export function toRegression(data: unknown): RegressionResult {
+  const d = asRecord(data, "regression");
+  if (!Array.isArray(d["metrics"])) throw bad("regression");
+  return {
+    baselineName: str(d["baseline_name"], "regression"),
+    baselineId: str(d["baseline_id"], "regression"),
+    candidateId: str(d["candidate_id"], "regression"),
+    tolerancePercent: typeof d["tolerance_percent"] === "number" ? d["tolerance_percent"] : 0,
+    method: str(d["method"], "regression"),
+    confidence: typeof d["confidence"] === "number" ? d["confidence"] : 0,
+    resamples: typeof d["resamples"] === "number" ? d["resamples"] : 0,
+    comparable: d["comparable"] === true,
+    reasons: strings(d["reasons"]),
+    warnings: strings(d["warnings"]),
+    metrics: d["metrics"].map(toJudgement),
+  };
+}
+
+export function toCost(data: unknown): CostResult {
+  const d = asRecord(data, "cost");
+  return {
+    benchmarkId: str(d["benchmark_id"], "cost"),
+    estimate: d["estimate"] === true,
+    hourlyPrice: typeof d["hourly_price"] === "number" ? d["hourly_price"] : 0,
+    currency: str(d["currency"], "cost"),
+    nObservations: typeof d["n_observations"] === "number" ? d["n_observations"] : 0,
+    meanDecodeTps: numOrNull(d["mean_decode_tps"]),
+    meanTotalMs: numOrNull(d["mean_total_ms"]),
+    costPerMillionOutputTokens: numOrNull(d["cost_per_million_output_tokens"]),
+    costPerRequest: numOrNull(d["cost_per_request"]),
+    assumptions: strings(d["assumptions"]),
+    environment: stringMap(d["environment"]),
+  };
 }

@@ -1,6 +1,7 @@
 import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
+import type { Baseline, CostResult, RegressionResult } from "../../domain/regression";
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkMetricKey, BenchmarkPage, BenchmarkRecord, ExportedFile } from "../../domain/benchmark";
 import { BENCHMARK_METRICS } from "../../domain/benchmark";
 import type { EvaluationComparison, EvaluationJob, EvaluationPage, EvaluationRecord, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
@@ -27,6 +28,7 @@ const STATUS: ModelStatus = {
 };
 
 const refused = () => new ApiError("demo_mode", "Model control is unavailable in demo mode.", 0);
+const analysisRefused = () => new ApiError("demo_mode", "Regression checks and cost estimates are unavailable in demo mode.", 0);
 const benchmarkRefused = () => new ApiError("demo_mode", "Benchmarks cannot be run or deleted in demo mode.", 0);
 
 const evaluationRefused = () => new ApiError("demo_mode", "Evaluations cannot be run in demo mode.", 0);
@@ -145,6 +147,26 @@ export class DemoInferxApi implements InferxApi {
     } catch (e) {
       return Promise.reject(e);
     }
+  }
+
+  putBaseline(): Promise<Baseline> {
+    return Promise.reject(analysisRefused());
+  }
+
+  listBaselines(): Promise<Baseline[]> {
+    return Promise.resolve([]);
+  }
+
+  deleteBaseline(): Promise<void> {
+    return Promise.reject(analysisRefused());
+  }
+
+  checkRegression(): Promise<RegressionResult> {
+    return Promise.reject(analysisRefused());
+  }
+
+  estimateCost(): Promise<CostResult> {
+    return Promise.reject(analysisRefused());
   }
 
   compareBenchmarks(aId: string, bId: string): Promise<BenchmarkComparison> {

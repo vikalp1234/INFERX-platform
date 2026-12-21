@@ -140,6 +140,16 @@ class BenchmarkJobRow(Base):
     error_code: Mapped[str | None] = mapped_column(String(64))
 
 
+class BenchmarkBaselineRow(Base):
+    """A named pointer to one benchmark record. No column can hold prompt or generated text."""
+
+    __tablename__ = "benchmark_baselines"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    benchmark_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+
+
 class EvaluationRunRow(Base):
     """One finished evaluation. No column can hold dataset or generated text."""
 

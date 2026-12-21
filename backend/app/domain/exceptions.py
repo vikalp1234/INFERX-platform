@@ -95,6 +95,18 @@ class InvalidBenchmarkConfigError(InferxError):
     code = "invalid_request"
 
 
+class BaselineNotFoundError(InferxError):
+    """No baseline exists with that name."""
+
+    code = "baseline_not_found"
+
+
+class BenchmarkNotCompletedError(InferxError):
+    """The benchmark did not complete, so it cannot be a baseline or priced."""
+
+    code = "benchmark_not_completed"
+
+
 class BenchmarkNotFoundError(InferxError):
     """No persisted benchmark exists with the given ID."""
 

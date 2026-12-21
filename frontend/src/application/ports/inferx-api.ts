@@ -1,5 +1,6 @@
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
 import type { FailureEventPage, ObservabilitySummary } from "../../domain/observability";
+import type { Baseline, CostResult, RegressionResult } from "../../domain/regression";
 import type { EvaluationComparison, EvaluationJob, EvaluationPage, EvaluationRecord, EvaluationRequest, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
 import type { Experiment, ExperimentPage, ExperimentRequest, ExperimentResults, ExperimentRun } from "../../domain/experiment";
 import type { GenerateRequest, StreamEvent } from "../../domain/generation";
@@ -31,6 +32,11 @@ export interface InferxApi {
   listBenchmarks(p: { limit: number; offset: number }): Promise<BenchmarkPage>;
   getBenchmark(id: string): Promise<BenchmarkRecord>;
   compareBenchmarks(a: string, b: string): Promise<BenchmarkComparison>;
+  putBaseline(name: string, benchmarkId: string): Promise<Baseline>;
+  listBaselines(): Promise<Baseline[]>;
+  deleteBaseline(name: string): Promise<void>;
+  checkRegression(baseline: string, candidate: string, tolerancePercent: number): Promise<RegressionResult>;
+  estimateCost(benchmarkId: string, hourlyPrice: number, currency: string): Promise<CostResult>;
   deleteBenchmark(id: string): Promise<void>;
   exportBenchmark(id: string, format: "csv" | "json"): Promise<ExportedFile>;
   createExperiment(req: ExperimentRequest): Promise<Experiment>;
