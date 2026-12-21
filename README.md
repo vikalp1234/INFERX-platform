@@ -4,7 +4,7 @@
 
 INFERX is an open-source engineering platform to understand, inspect, measure, compare and optimize LLM inference and model serving. It is not just a chatbot.
 
-> **Status: v2.3.1 release candidate (v2.2.1 is tagged; v2.3.1 is tagged only after the owner approves; there is no v2.3.0 tag).** A learning and measurement platform for local or trusted use: **no authentication, not production-ready** (that is v4.0.0). Only the items marked IMPLEMENTED below exist; everything else is a roadmap target.
+> **Status: v3.2.0 release candidate (v2.3.1 is tagged; v3.2.0 is tagged only after the owner approves; there are no v2.3.2 or v3.0.x tags, and the v2.3.2 worker ships in v3.2.0).** A learning and measurement platform for local or trusted use: **no authentication, not production-ready** (that is v4.0.0). Only the items marked IMPLEMENTED below exist; everything else is a roadmap target.
 
 ## Roadmap status
 
