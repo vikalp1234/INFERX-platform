@@ -1,6 +1,7 @@
 import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
+import type { MatrixResult } from "../../domain/matrix";
 import type { Baseline, CostResult, RegressionResult } from "../../domain/regression";
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkMetricKey, BenchmarkPage, BenchmarkRecord, ExportedFile } from "../../domain/benchmark";
 import { BENCHMARK_METRICS } from "../../domain/benchmark";
@@ -23,11 +24,13 @@ const STATUS: ModelStatus = {
   engine: {
     name: "demo",
     version: "0",
+    precisions: [],
     capabilities: { streaming: true, cancellation: true, seed: true, top_k: true, top_p: true, repetition_penalty: true, token_timings: true, kv_cache_estimate: true, batching: false, quantization: false },
   },
 };
 
 const refused = () => new ApiError("demo_mode", "Model control is unavailable in demo mode.", 0);
+const matrixRefused = () => new ApiError("demo_mode", "Precision matrices are unavailable in demo mode.", 0);
 const analysisRefused = () => new ApiError("demo_mode", "Regression checks and cost estimates are unavailable in demo mode.", 0);
 const benchmarkRefused = () => new ApiError("demo_mode", "Benchmarks cannot be run or deleted in demo mode.", 0);
 
@@ -167,6 +170,18 @@ export class DemoInferxApi implements InferxApi {
 
   estimateCost(): Promise<CostResult> {
     return Promise.reject(analysisRefused());
+  }
+
+  startMatrix(): Promise<MatrixResult> {
+    return Promise.reject(matrixRefused());
+  }
+
+  getMatrix(): Promise<MatrixResult> {
+    return Promise.reject(matrixRefused());
+  }
+
+  cancelMatrix(): Promise<MatrixResult> {
+    return Promise.reject(matrixRefused());
   }
 
   compareBenchmarks(aId: string, bId: string): Promise<BenchmarkComparison> {

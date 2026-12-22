@@ -17,7 +17,7 @@ describe("HttpInferxApi model status", () => {
       modelId: modelBody.model_id,
       revision: modelBody.revision,
       controlEnabled: true,
-      engine: { name: "transformers", version: "5.0", capabilities: { ...modelBody.engine.capabilities } },
+      engine: { name: "transformers", version: "5.0", capabilities: { ...modelBody.engine.capabilities }, precisions: [] },
     });
   });
 
@@ -209,5 +209,80 @@ describe("HttpInferxApi baselines, regression and cost", () => {
   it("turns an error envelope into an ApiError", async () => {
     server.use(http.get(`${BASE}/v1/benchmarks/cost`, () => HttpResponse.json(errorBody("benchmark_not_completed", "only a completed benchmark can be used"), { status: 422 })));
     await expect(api.estimateCost("b1", 1, "USD")).rejects.toMatchObject({ code: "benchmark_not_completed", status: 422 });
+  });
+});
+
+describe("HttpInferxApi precision matrix", () => {
+  const body = {
+    matrix_id: "m1",
+    status: "completed",
+    created_at: "2026-12-22T09:00:00Z",
+    finished_at: "2026-12-22T09:05:00Z",
+    error_code: null,
+    prompt_sha256: "a".repeat(64),
+    prompt_chars: 5,
+    config: { max_new_tokens: 8 },
+    variants: [
+      { precision: "float32", status: "completed", resolved_dtype: "float32", benchmark_id: "b1", error_code: null, agreement: null, deterministic: true, speed: null },
+      {
+        precision: "int8_dynamic",
+        status: "completed",
+        resolved_dtype: "int8 dynamic (Linear layers), qnnpack",
+        benchmark_id: "b2",
+        error_code: null,
+        agreement: { exact_match: false, common_prefix_tokens: 4, output_tokens: 16, reference_tokens: 16, position_agreement: 0.5 },
+        deterministic: false,
+        speed: [{ metric: "total_ms", direction: "lower", n_baseline: 5, n_candidate: 5, median_baseline: 100, median_candidate: 120, difference: 20, difference_percent: 20, interval_low: 15, interval_high: 25, verdict: "regression" }],
+      },
+      { precision: "float16", status: "failed", resolved_dtype: null, benchmark_id: null, error_code: "model_load_failed", agreement: null, deterministic: null, speed: null },
+    ],
+  };
+
+  it("starts a matrix with the snake_case body and maps the result", async () => {
+    let sent: unknown = null;
+    server.use(
+      http.post(`${BASE}/v1/benchmarks/matrix`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(body, { status: 202 });
+      }),
+    );
+    const result = await api.startMatrix({ prompt: "hi", maxNewTokens: 8, warmupRuns: 1, measuredRuns: 5, precisions: ["int8_dynamic"] });
+    expect(sent).toEqual({ prompt: "hi", max_new_tokens: 8, warmup_runs: 1, measured_runs: 5, precisions: ["int8_dynamic"] });
+    expect(result.matrixId).toBe("m1");
+    expect(result.finishedAt).toEqual(new Date("2026-12-22T09:05:00Z"));
+    const [ref, int8, failed] = result.variants;
+    expect(ref?.agreement).toBeNull();
+    expect(int8?.agreement).toEqual({ exactMatch: false, commonPrefixTokens: 4, outputTokens: 16, referenceTokens: 16, positionAgreement: 0.5 });
+    expect(int8?.deterministic).toBe(false);
+    expect(int8?.speed?.[0]?.verdict).toBe("regression");
+    expect(failed).toMatchObject({ status: "failed", errorCode: "model_load_failed", resolvedDtype: null, benchmarkId: null, speed: null });
+  });
+
+  it("gets and cancels a matrix by id", async () => {
+    server.use(
+      http.get(`${BASE}/v1/benchmarks/matrix/m1`, () => HttpResponse.json(body)),
+      http.post(`${BASE}/v1/benchmarks/matrix/m1/cancel`, () => HttpResponse.json({ ...body, status: "cancelled", finished_at: null })),
+    );
+    expect((await api.getMatrix("m1")).status).toBe("completed");
+    const cancelled = await api.cancelMatrix("m1");
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.finishedAt).toBeNull();
+  });
+
+  it("refuses a status or shape it does not know", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/matrix/m1`, () => HttpResponse.json({ ...body, status: "paused" })));
+    await expect(api.getMatrix("m1")).rejects.toMatchObject({ code: "unexpected_response" });
+    server.use(http.get(`${BASE}/v1/benchmarks/matrix/m1`, () => HttpResponse.json({ ...body, variants: "no" })));
+    await expect(api.getMatrix("m1")).rejects.toMatchObject({ code: "unexpected_response" });
+  });
+
+  it("reads the engine's precisions from the model status", async () => {
+    server.use(http.get(`${BASE}/v1/model`, () => HttpResponse.json({ ...modelBody, engine: { ...modelBody.engine, precisions: ["float32", "bfloat16", 7] } })));
+    expect((await api.getModelStatus()).engine?.precisions).toEqual(["float32", "bfloat16"]);
+  });
+
+  it("turns an error envelope into an ApiError", async () => {
+    server.use(http.post(`${BASE}/v1/benchmarks/matrix`, () => HttpResponse.json(errorBody("matrix_unavailable", "needs a worker process"), { status: 422 })));
+    await expect(api.startMatrix({ prompt: "x", maxNewTokens: 8, warmupRuns: 1, measuredRuns: 5, precisions: ["bfloat16"] })).rejects.toMatchObject({ code: "matrix_unavailable" });
   });
 });

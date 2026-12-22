@@ -1,5 +1,6 @@
 import type { BenchmarkComparison, BenchmarkJob, BenchmarkPage, BenchmarkRecord, BenchmarkRequest, ExportedFile } from "../../domain/benchmark";
 import type { FailureEventPage, ObservabilitySummary } from "../../domain/observability";
+import type { MatrixInput, MatrixResult } from "../../domain/matrix";
 import type { Baseline, CostResult, RegressionResult } from "../../domain/regression";
 import type { EvaluationComparison, EvaluationJob, EvaluationPage, EvaluationRecord, EvaluationRequest, EvaluatorInfo, SampleDataset } from "../../domain/evaluation";
 import type { Experiment, ExperimentPage, ExperimentRequest, ExperimentResults, ExperimentRun } from "../../domain/experiment";
@@ -37,6 +38,9 @@ export interface InferxApi {
   deleteBaseline(name: string): Promise<void>;
   checkRegression(baseline: string, candidate: string, tolerancePercent: number): Promise<RegressionResult>;
   estimateCost(benchmarkId: string, hourlyPrice: number, currency: string): Promise<CostResult>;
+  startMatrix(input: MatrixInput): Promise<MatrixResult>;
+  getMatrix(matrixId: string): Promise<MatrixResult>;
+  cancelMatrix(matrixId: string): Promise<MatrixResult>;
   deleteBenchmark(id: string): Promise<void>;
   exportBenchmark(id: string, format: "csv" | "json"): Promise<ExportedFile>;
   createExperiment(req: ExperimentRequest): Promise<Experiment>;

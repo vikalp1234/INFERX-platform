@@ -31,6 +31,7 @@ import type { SystemResources } from "../../domain/resources";
 import type { GenerationMetrics } from "../../domain/generation";
 import type { RunDetail, RunKind, RunPage, RunStatus, RunSummary } from "../../domain/run";
 import type { TokenizeResult } from "../../domain/tokenize";
+import type { Agreement, MatrixResult, MatrixStatus, MatrixVariant, VariantStatus } from "../../domain/matrix";
 import type { Baseline, CostResult, MetricJudgement, RegressionResult, RegressionVerdict } from "../../domain/regression";
 import type { Json } from "./dto";
 
@@ -69,7 +70,8 @@ function toEngine(value: unknown): EngineInfo | null {
   if (typeof e["name"] !== "string" || typeof e["version"] !== "string") return null;
   const raw = typeof e["capabilities"] === "object" && e["capabilities"] !== null ? (e["capabilities"] as Json) : {};
   const capabilities = Object.fromEntries(CAPABILITY_NAMES.map((n) => [n, raw[n] === true])) as Record<CapabilityName, boolean>;
-  return { name: e["name"], version: e["version"], capabilities };
+  const precisions = Array.isArray(e["precisions"]) ? e["precisions"].filter((p): p is string => typeof p === "string") : [];
+  return { name: e["name"], version: e["version"], capabilities, precisions };
 }
 
 const KINDS: readonly RunKind[] = ["generate", "stream"];
@@ -651,6 +653,61 @@ function toJudgement(data: unknown): MetricJudgement {
     intervalHigh: numOrNull(m["interval_high"]),
     verdict,
   };
+}
+
+const MATRIX_STATUSES = ["queued", "running", "completed", "failed", "cancelled"] as const;
+const VARIANT_STATUSES = ["pending", "running", "completed", "failed", "cancelled", "skipped"] as const;
+
+function toAgreement(data: unknown): Agreement | null {
+  if (data === null || data === undefined) return null;
+  const a = asRecord(data, "matrix agreement");
+  return {
+    exactMatch: a["exact_match"] === true,
+    commonPrefixTokens: typeof a["common_prefix_tokens"] === "number" ? a["common_prefix_tokens"] : 0,
+    outputTokens: typeof a["output_tokens"] === "number" ? a["output_tokens"] : 0,
+    referenceTokens: typeof a["reference_tokens"] === "number" ? a["reference_tokens"] : 0,
+    positionAgreement: typeof a["position_agreement"] === "number" ? a["position_agreement"] : 0,
+  };
+}
+
+function toVariant(data: unknown): MatrixVariant {
+  const v = asRecord(data, "matrix variant");
+  const status = str(v["status"], "matrix variant") as VariantStatus;
+  if (!VARIANT_STATUSES.includes(status)) throw bad("matrix variant");
+  return {
+    precision: str(v["precision"], "matrix variant"),
+    status,
+    resolvedDtype: typeof v["resolved_dtype"] === "string" ? v["resolved_dtype"] : null,
+    benchmarkId: typeof v["benchmark_id"] === "string" ? v["benchmark_id"] : null,
+    errorCode: typeof v["error_code"] === "string" ? v["error_code"] : null,
+    agreement: toAgreement(v["agreement"]),
+    deterministic: typeof v["deterministic"] === "boolean" ? v["deterministic"] : null,
+    speed: Array.isArray(v["speed"]) ? v["speed"].map(toJudgement) : null,
+  };
+}
+
+export function toMatrix(data: unknown): MatrixResult {
+  const d = asRecord(data, "matrix");
+  if (!Array.isArray(d["variants"])) throw bad("matrix");
+  const status = str(d["status"], "matrix") as MatrixStatus;
+  if (!MATRIX_STATUSES.includes(status)) throw bad("matrix");
+  return {
+    matrixId: str(d["matrix_id"], "matrix"),
+    status,
+    createdAt: new Date(str(d["created_at"], "matrix")),
+    finishedAt: typeof d["finished_at"] === "string" ? new Date(d["finished_at"]) : null,
+    errorCode: typeof d["error_code"] === "string" ? d["error_code"] : null,
+    promptSha256: str(d["prompt_sha256"], "matrix"),
+    promptChars: typeof d["prompt_chars"] === "number" ? d["prompt_chars"] : 0,
+    config: typeof d["config"] === "object" && d["config"] !== null ? (d["config"] as Record<string, unknown>) : {},
+    variants: d["variants"].map(toVariant),
+  };
+}
+
+export function toMatrixList(data: unknown): MatrixResult[] {
+  const d = asRecord(data, "matrix list");
+  if (!Array.isArray(d["items"])) throw bad("matrix list");
+  return d["items"].map(toMatrix);
 }
 
 export function toRegression(data: unknown): RegressionResult {

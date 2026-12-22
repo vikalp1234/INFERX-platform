@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type EngineInfo, capabilityReason, unsupportedControls } from "./engine";
 
 const flags = { streaming: true, cancellation: true, seed: false, top_k: false, top_p: true, repetition_penalty: false, token_timings: true, kv_cache_estimate: true, batching: false, quantization: false };
-const engine: EngineInfo = { name: "reduced", version: "0", capabilities: flags };
+const engine: EngineInfo = { name: "reduced", version: "0", capabilities: flags, precisions: [] };
 const req = { topK: null, topP: null, repetitionPenalty: 1, seed: null };
 
 describe("unsupportedControls", () => {
