@@ -119,7 +119,7 @@ def loads_task_precision(conn: Connection) -> None:
 
     def factory(task):
         execution = FakeModelExecution(generate_delay_s=0.02)
-        execution.load(SPEC, task.precision)
+        execution.load(SPEC, task.precision or "checkpoint")
         probe = PrecisionAwareProbe(FakeEnvironmentProbe(), execution)
         return MeasureBenchmark(execution, probe, SPEC)
 
@@ -138,7 +138,7 @@ def distinctive_ids(conn: Connection) -> None:
 
     def factory(task):
         execution = _DistinctiveIds(generate_delay_s=0.01)
-        execution.load(SPEC, task.precision)
+        execution.load(SPEC, task.precision or "checkpoint")
         probe = PrecisionAwareProbe(FakeEnvironmentProbe(), execution)
         return MeasureBenchmark(execution, probe, SPEC)
 

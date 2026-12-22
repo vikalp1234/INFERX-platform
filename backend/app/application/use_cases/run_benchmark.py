@@ -116,13 +116,14 @@ class RunBenchmark:
         on_progress: Callable[[int, int], None] | None = None,
         tag: ExperimentTag | None = None,
         on_attempt: Callable[[int], None] | None = None,
-        precision: str = "checkpoint",
+        precision: str | None = None,
         on_output: OutputCallback | None = None,
     ) -> BenchmarkRecord:
         """Run the benchmark. A set ``cancel`` event stops it before the next generation and
         stores the partial record as ``cancelled``."""
         self.validate(prompt, config, warmup_runs, measured_runs, label)
-        validate_precision(precision)
+        if precision is not None:
+            validate_precision(precision)
         task = BenchmarkTask(
             prompt, config, warmup_runs, measured_runs, label, tag, request_id_var.get(),
             precision, on_output is not None,

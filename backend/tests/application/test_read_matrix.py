@@ -64,3 +64,35 @@ def test_unknown_matrix_raises():
 def test_the_report_carries_the_stored_record():
     reader = build([done("float32", "ref")], [record("ref")])
     assert reader.execute("m1").record.matrix_id == "m1"
+
+
+def test_an_interrupted_matrix_shows_no_variant_as_still_running():
+    from dataclasses import replace
+
+    stuck = replace(matrix([done("float32", "ref")]), status="failed", error_code="interrupted")
+    running = VariantResult("bfloat16", "running", None, None, None, None, None)
+    pending = VariantResult("float16", "pending", None, None, None, None, None)
+    stuck = replace(stuck, variants=(*stuck.variants, running, pending))
+    repo = InMemoryMatrixRepository()
+    repo.save(stuck)
+    shown = ReadMatrix(repo, InMemoryBenchmarkRepository()).execute("m1").record
+    assert [v.status for v in shown.variants] == ["completed", "failed", "skipped"]
+    assert shown.variants[1].error_code == "interrupted"
+
+
+def test_an_active_matrix_keeps_its_running_and_pending_variants():
+    from dataclasses import replace
+
+    live = replace(matrix([done("float32", "ref")]), status="running")
+    live = replace(
+        live,
+        variants=(
+            *live.variants,
+            VariantResult("bfloat16", "running", None, None, None, None, None),
+            VariantResult("float16", "pending", None, None, None, None, None),
+        ),
+    )
+    repo = InMemoryMatrixRepository()
+    repo.save(live)
+    shown = ReadMatrix(repo, InMemoryBenchmarkRepository()).execute("m1").record
+    assert [v.status for v in shown.variants] == ["completed", "running", "pending"]

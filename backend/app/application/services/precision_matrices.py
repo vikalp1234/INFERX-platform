@@ -23,6 +23,7 @@ from app.application.dto.matrix import (
     MatrixRecord,
     MatrixStatus,
     VariantResult,
+    settled,
 )
 from app.application.ports.outbound.matrix_repository import MatrixRepository
 from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
@@ -149,7 +150,7 @@ class PrecisionMatrices:
             stored = None
         if stored is None:
             raise MatrixNotFoundError("matrix not found")
-        return stored
+        return settled(stored)
 
     def list(self, limit: int = MAX_MATRICES) -> list[MatrixRecord]:
         try:
@@ -160,7 +161,7 @@ class PrecisionMatrices:
             for matrix_id, live in self._live.items():
                 stored[matrix_id] = live.record
         merged = sorted(stored.values(), key=lambda m: (m.created_at, m.matrix_id), reverse=True)
-        return merged[:limit]
+        return [settled(m) for m in merged[:limit]]
 
     def cancel(self, matrix_id: str) -> MatrixRecord:
         with self._lock:

@@ -50,14 +50,15 @@ def test_execute_passes_precision_and_capture_to_the_worker_task():
         precision="checkpoint", on_output=lambda ids, same: got.append((ids, same)),
     )  # fmt: skip
     task = worker.tasks[0]
-    assert task.precision == "checkpoint" and task.capture_output is True
+    assert task.precision == "checkpoint" and task.capture_output is True  # asked for explicitly
     assert got == [((0, 1, 2), True)]
 
 
 def test_execute_without_on_output_does_not_capture():
     runner, worker = build()
     runner.execute("hello", GenerationConfig(max_new_tokens=3), 0, 2, None)
-    assert worker.tasks[0].capture_output is False and worker.tasks[0].precision == "checkpoint"
+    # No precision asked for: the measuring engine uses the server's configured one.
+    assert worker.tasks[0].capture_output is False and worker.tasks[0].precision is None
 
 
 def test_an_unknown_precision_is_refused_before_anything_runs():

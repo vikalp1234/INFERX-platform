@@ -7,7 +7,7 @@ The verdicts are computed on read from the stored benchmark records with the v3.
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from app.application.dto.matrix import MatrixRecord
+from app.application.dto.matrix import MatrixRecord, settled
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.matrix_repository import MatrixRepository
 from app.domain.benchmarks.regression import METRICS, MetricJudgement, judge_metric
@@ -31,7 +31,7 @@ class ReadMatrix:
         record = self._matrices.get(matrix_id)
         if record is None:
             raise MatrixNotFoundError("matrix not found")
-        return self.report(record)
+        return self.report(settled(record))
 
     def report(self, record: MatrixRecord) -> MatrixReport:
         reference_variant = record.variants[0] if record.variants else None

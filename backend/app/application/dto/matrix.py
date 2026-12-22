@@ -5,7 +5,7 @@ computed from them during the run.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
@@ -38,3 +38,22 @@ class MatrixRecord:
     prompt_chars: int
     config: Mapping[str, object]
     variants: tuple[VariantResult, ...]
+
+
+def settled(record: MatrixRecord) -> MatrixRecord:
+    """A matrix that is no longer active cannot have a variant still running or pending.
+
+    A restart marks the matrix ``failed`` / ``interrupted`` but cannot know which variant was
+    in flight, so on read the one that was running reads ``failed`` and the rest ``skipped``.
+    """
+    if record.status in ACTIVE_MATRIX_STATUSES:
+        return record
+    variants = tuple(
+        replace(v, status="failed", error_code=v.error_code or "interrupted")
+        if v.status == "running"
+        else replace(v, status="skipped")
+        if v.status == "pending"
+        else v
+        for v in record.variants
+    )
+    return replace(record, variants=variants)

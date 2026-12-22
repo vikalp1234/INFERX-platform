@@ -70,6 +70,10 @@ def test_a_task_precision_other_than_the_loaded_one_is_refused_before_generating
     assert "generate" not in execution.calls
 
 
+def test_a_task_without_a_precision_is_accepted_whatever_is_loaded():
+    measurer(precision="float16").run(task(precision=None))
+
+
 def test_the_loaded_precision_and_checkpoint_are_accepted():
     measurer(precision="float32").run(task(precision="float32"))
     measurer(precision="float32").run(task(precision="checkpoint"))

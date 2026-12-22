@@ -49,6 +49,11 @@ class _Scoped:
             request_id_var.reset(token)
 
 
+def precision_to_load(task_precision: str | None, configured: str) -> str:
+    """A task that names a precision gets exactly it; otherwise the server's configured one."""
+    return configured if task_precision is None else task_precision
+
+
 def main(conn: Connection, settings: Settings) -> None:
     configure_logging(settings.log_level, sys.stderr)
 
@@ -58,7 +63,7 @@ def main(conn: Connection, settings: Settings) -> None:
         execution = _build_execution(settings)
         spec = settings.to_model_spec()
         # a failure here is reported to the API as model_load_failed
-        execution.load(spec, task.precision)
+        execution.load(spec, precision_to_load(task.precision, settings.model_precision))
         caps = execution.capabilities()
         probe = _WorkerProbe(
             PrecisionAwareProbe(

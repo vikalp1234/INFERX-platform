@@ -235,3 +235,29 @@ def test_cancel_all_stops_a_running_matrix():
     gate.set()
     assert service.wait_idle(10)
     assert service.get(view.matrix_id).status == "cancelled"
+
+
+def test_a_stored_interrupted_matrix_is_read_back_with_settled_variants():
+    from dataclasses import replace
+
+    from app.application.dto.matrix import VariantResult
+    from tests.contract.matrix_repository_contract import matrix
+
+    service, repo = build(FakeRunner())
+    stored = matrix("old", "running")
+    stored = replace(
+        stored,
+        variants=(
+            stored.variants[0],
+            VariantResult("bfloat16", "running", None, None, None, None, None),
+            VariantResult("float16", "pending", None, None, None, None, None),
+        ),
+    )
+    repo.save(stored)
+    service.recover_interrupted()
+    shown = service.get("old")
+    assert [v.status for v in shown.variants] == ["completed", "failed", "skipped"]
+    assert [m.status for m in service.list() if m.matrix_id == "old"] == ["failed"]
+    assert [v.status for m in service.list() if m.matrix_id == "old" for v in m.variants] == [
+        "completed", "failed", "skipped",
+    ]  # fmt: skip
