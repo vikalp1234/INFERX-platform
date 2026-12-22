@@ -53,7 +53,7 @@ class WaitsForCancel:
         execution.load(SPEC)
         self.inner = MeasureBenchmark(execution, FakeEnvironmentProbe(), SPEC)
 
-    def run(self, task, cancel=None, on_progress=None, on_attempt=None):
+    def run(self, task, cancel=None, on_progress=None, on_attempt=None, on_output=None):
         assert cancel.wait(5), "the worker never asked the measurer to stop"
         return self.inner.run(task, cancel, on_progress)
 

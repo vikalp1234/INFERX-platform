@@ -15,3 +15,5 @@ class BenchmarkTask:
     label: str | None
     tag: ExperimentTag | None = None
     request_id: str | None = None
+    precision: str = "checkpoint"  # which precision the measuring engine must be loaded in
+    capture_output: bool = False  # report the output token ids (in memory only) via on_output

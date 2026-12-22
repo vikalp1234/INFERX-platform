@@ -17,6 +17,7 @@ from collections.abc import Callable
 from multiprocessing.connection import Connection
 
 from app.application.dto.benchmark_task import BenchmarkTask
+from app.application.ports.outbound.benchmark_worker import OutputCallback
 from app.domain.benchmarks.benchmark import BenchmarkRecord
 from app.domain.exceptions import (
     RequestCancelledError,
@@ -57,6 +58,7 @@ class SubprocessBenchmarkWorker:
         cancel: threading.Event | None = None,
         on_progress: Callable[[int, int], None] | None = None,
         on_attempt: Callable[[int], None] | None = None,
+        on_output: OutputCallback | None = None,
     ) -> BenchmarkRecord:
         ctx = multiprocessing.get_context("spawn")
         parent, child = ctx.Pipe(duplex=True)
@@ -64,7 +66,7 @@ class SubprocessBenchmarkWorker:
         process.start()
         child.close()
         try:
-            return self._supervise(parent, process, task, cancel, on_progress)
+            return self._supervise(parent, process, task, cancel, on_progress, on_output)
         finally:
             self._reap(parent, process)
 
@@ -75,6 +77,7 @@ class SubprocessBenchmarkWorker:
         task: BenchmarkTask,
         cancel: threading.Event | None,
         on_progress: Callable[[int, int], None] | None,
+        on_output: OutputCallback | None,
     ) -> BenchmarkRecord:
         try:
             parent.send(("task", task))
@@ -112,11 +115,28 @@ class SubprocessBenchmarkWorker:
             kind = message[0]
             if kind == "progress" and on_progress is not None:
                 on_progress(message[1], message[2])
+            elif kind == "output":
+                ids, same = self._output_message(message)
+                if on_output is not None:
+                    on_output(ids, same)
             elif kind == "result":
                 record: BenchmarkRecord = message[1]
                 return record
             elif kind == "error":
                 raise WorkerFailedError(safe_worker_code(message[1]))
+
+    @staticmethod
+    def _output_message(message: tuple[object, ...]) -> tuple[tuple[int, ...], bool]:
+        """Check the shape of an ``output`` message; the child's data is not trusted blindly."""
+        if (
+            len(message) == 3
+            and isinstance(message[1], tuple)
+            and all(isinstance(i, int) and not isinstance(i, bool) for i in message[1])
+            and isinstance(message[2], bool)
+        ):
+            return message[1], message[2]
+        logger.error("worker_message_unreadable", extra={"error_type": "BadOutputMessage"})
+        raise WorkerFailedError("internal_error")
 
     @staticmethod
     def _reap(parent: Connection, process: multiprocessing.process.BaseProcess) -> None:

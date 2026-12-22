@@ -19,7 +19,7 @@ SPEC = ModelSpec("HuggingFaceTB/SmolLM2-360M-Instruct", "a" * 40)
 BEAT_S = 0.05
 
 
-def _real() -> MeasureBenchmark:
+def _real(_task=None) -> MeasureBenchmark:
     execution = FakeModelExecution(generate_delay_s=0.02)
     execution.load(SPEC)
     return MeasureBenchmark(execution, FakeEnvironmentProbe(), SPEC)
@@ -30,14 +30,14 @@ def normal(conn: Connection) -> None:
 
 
 class _Dies:
-    def run(self, task, cancel=None, on_progress=None, on_attempt=None):
+    def run(self, task, cancel=None, on_progress=None, on_attempt=None, on_output=None):
         on_progress(1, task.measured_runs)
         time.sleep(0.1)
         os._exit(1)
 
 
 def exits_mid_run(conn: Connection) -> None:
-    serve(conn, _Dies, BEAT_S)
+    serve(conn, lambda _t: _Dies(), BEAT_S)
 
 
 def silent(conn: Connection) -> None:
@@ -48,16 +48,16 @@ def silent(conn: Connection) -> None:
 class _Stuck:
     """Alive (heartbeats continue) but never finishes and never looks at cancel."""
 
-    def run(self, task, cancel=None, on_progress=None, on_attempt=None):
+    def run(self, task, cancel=None, on_progress=None, on_attempt=None, on_output=None):
         time.sleep(60)
 
 
 def stuck_ignores_cancel(conn: Connection) -> None:
-    serve(conn, _Stuck, BEAT_S)
+    serve(conn, lambda _t: _Stuck(), BEAT_S)
 
 
 def slow_load(conn: Connection) -> None:
-    def factory():
+    def factory(_task=None):
         time.sleep(60)
         return _real()
 
@@ -65,7 +65,7 @@ def slow_load(conn: Connection) -> None:
 
 
 def short_load(conn: Connection) -> None:
-    def factory():
+    def factory(_task=None):
         time.sleep(0.4)
         return _real()
 
@@ -73,20 +73,20 @@ def short_load(conn: Connection) -> None:
 
 
 def load_fails(conn: Connection) -> None:
-    def factory():
+    def factory(_task=None):
         raise ModelLoadError("model could not be loaded")
 
     serve(conn, factory, BEAT_S)
 
 
 class _Unpicklable:
-    def run(self, task, cancel=None, on_progress=None, on_attempt=None):
+    def run(self, task, cancel=None, on_progress=None, on_attempt=None, on_output=None):
         record = _real().run(task, cancel, on_progress)
         return replace(record, environment={"bad": lambda: None})
 
 
 def result_cannot_be_sent(conn: Connection) -> None:
-    serve(conn, _Unpicklable, BEAT_S)
+    serve(conn, lambda _t: _Unpicklable(), BEAT_S)
 
 
 def rare_heartbeat(conn: Connection) -> None:
@@ -94,7 +94,7 @@ def rare_heartbeat(conn: Connection) -> None:
 
 
 def slow_normal(conn: Connection) -> None:
-    def factory():
+    def factory(_task=None):
         execution = FakeModelExecution(generate_delay_s=0.6)
         execution.load(SPEC)
         return MeasureBenchmark(execution, FakeEnvironmentProbe(), SPEC)
@@ -105,9 +105,22 @@ def slow_normal(conn: Connection) -> None:
 def e2e(conn: Connection, generate_delay_s: float = 0.05, n_pieces: int = 60) -> None:
     """The browser end-to-end tests' worker: same fake model and delays as the API's own."""
 
-    def factory():
+    def factory(_task=None):
         execution = FakeModelExecution(n_pieces=n_pieces, generate_delay_s=generate_delay_s)
         execution.load(SPEC)
         return MeasureBenchmark(execution, FakeEnvironmentProbe(), SPEC)
+
+    serve(conn, factory, BEAT_S)
+
+
+def loads_task_precision(conn: Connection) -> None:
+    """Builds the engine from the task, as the real worker does."""
+    from app.application.services.precision_probe import PrecisionAwareProbe
+
+    def factory(task):
+        execution = FakeModelExecution(generate_delay_s=0.02)
+        execution.load(SPEC, task.precision)
+        probe = PrecisionAwareProbe(FakeEnvironmentProbe(), execution)
+        return MeasureBenchmark(execution, probe, SPEC)
 
     serve(conn, factory, BEAT_S)

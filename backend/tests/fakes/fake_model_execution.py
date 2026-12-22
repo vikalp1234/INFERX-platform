@@ -41,8 +41,10 @@ class FakeModelExecution:
         generate_delay_s: float = 0.0,
         unload_gate: threading.Event | None = None,
         checkpoint_dtype: str = "bfloat16",
+        diverge_after: int | None = None,
         unsupported_precisions: tuple[str, ...] = (),
     ) -> None:
+        self.diverge_after = diverge_after  # generate() ids differ after this many calls
         self.checkpoint_dtype = checkpoint_dtype  # what ``checkpoint`` resolves to
         self.unsupported_precisions = unsupported_precisions  # load() refuses these
         self.precision_loaded: LoadedPrecision | None = None
@@ -134,8 +136,14 @@ class FakeModelExecution:
             output_tokens=n,
             timings=GenerationTimings(0, stamps, (n + 1) * self.tick_ns),
             finish_reason=reason,
-            token_ids=tuple(range(n)),
+            token_ids=self._ids(n),
         )
+
+    def _ids(self, n: int) -> tuple[int, ...]:
+        shift = (
+            100 if self.diverge_after is not None and self.generate_ok > self.diverge_after else 0
+        )
+        return tuple(i + shift for i in range(n))
 
     def generate(self, prompt: str, config: GenerationConfig) -> GenerationResult:
         self.calls.append("generate")

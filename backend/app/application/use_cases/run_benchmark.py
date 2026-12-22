@@ -16,7 +16,7 @@ from app.application.dto.benchmark_task import BenchmarkTask
 from app.application.dto.experiment_tag import ExperimentTag
 from app.application.dto.limits import InputLimits
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
-from app.application.ports.outbound.benchmark_worker import BenchmarkWorkerPort
+from app.application.ports.outbound.benchmark_worker import BenchmarkWorkerPort, OutputCallback
 from app.application.ports.outbound.environment_probe import EnvironmentProbePort
 from app.application.ports.outbound.metrics import MetricsPort, NoopMetrics
 from app.application.ports.outbound.model_execution import ModelExecutionPort
@@ -31,6 +31,7 @@ from app.application.use_cases.validation import validate_prompt
 from app.domain.benchmarks.benchmark import BenchmarkRecord, validate_counts, validate_label
 from app.domain.exceptions import InvalidGenerationConfigError
 from app.domain.inference.generation import GenerationConfig
+from app.domain.inference.precision import validate_precision
 from app.domain.models.model_spec import ModelSpec
 
 logger = logging.getLogger(__name__)
@@ -115,15 +116,19 @@ class RunBenchmark:
         on_progress: Callable[[int, int], None] | None = None,
         tag: ExperimentTag | None = None,
         on_attempt: Callable[[int], None] | None = None,
+        precision: str = "checkpoint",
+        on_output: OutputCallback | None = None,
     ) -> BenchmarkRecord:
         """Run the benchmark. A set ``cancel`` event stops it before the next generation and
         stores the partial record as ``cancelled``."""
         self.validate(prompt, config, warmup_runs, measured_runs, label)
+        validate_precision(precision)
         task = BenchmarkTask(
-            prompt, config, warmup_runs, measured_runs, label, tag, request_id_var.get()
-        )
+            prompt, config, warmup_runs, measured_runs, label, tag, request_id_var.get(),
+            precision, on_output is not None,
+        )  # fmt: skip
         with self._gate.acquire(cancel), self._lifecycle.inference():
-            record = self._measurer.run(task, cancel, on_progress, on_attempt)
+            record = self._measurer.run(task, cancel, on_progress, on_attempt, on_output)
         self._count(record)
         self._repository.add(record)
         return record
