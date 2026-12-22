@@ -124,3 +124,22 @@ def loads_task_precision(conn: Connection) -> None:
         return MeasureBenchmark(execution, probe, SPEC)
 
     serve(conn, factory, BEAT_S)
+
+
+class _DistinctiveIds(FakeModelExecution):
+    """Output ids that no other number in a response or row can be mistaken for."""
+
+    def _ids(self, n: int) -> tuple[int, ...]:
+        return tuple(918273 + i for i in range(n))
+
+
+def distinctive_ids(conn: Connection) -> None:
+    from app.application.services.precision_probe import PrecisionAwareProbe
+
+    def factory(task):
+        execution = _DistinctiveIds(generate_delay_s=0.01)
+        execution.load(SPEC, task.precision)
+        probe = PrecisionAwareProbe(FakeEnvironmentProbe(), execution)
+        return MeasureBenchmark(execution, probe, SPEC)
+
+    serve(conn, factory, BEAT_S)

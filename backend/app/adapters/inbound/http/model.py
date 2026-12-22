@@ -18,6 +18,7 @@ def _response(status: ModelStatus) -> ModelStatusResponse:
             name=status.engine.engine,
             version=status.engine.engine_version,
             capabilities=status.engine.flags(),
+            precisions=list(status.engine.precisions),
         ),
     )
 

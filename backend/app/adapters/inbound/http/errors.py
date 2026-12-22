@@ -29,6 +29,8 @@ from app.domain.exceptions import (
     InvalidGenerationConfigError,
     InvalidPromptError,
     InvalidWorkerMessageError,
+    MatrixNotFoundError,
+    MatrixUnavailableError,
     ModelBusyError,
     ModelLoadError,
     ModelLoadingError,
@@ -125,6 +127,10 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 404, "run_not_found", "run not found"
     if isinstance(exc, BenchmarkNotFoundError):
         return 404, "benchmark_not_found", "benchmark not found"
+    if isinstance(exc, MatrixNotFoundError):
+        return 404, "matrix_not_found", "matrix not found"
+    if isinstance(exc, MatrixUnavailableError):
+        return 422, "matrix_unavailable", str(exc)
     if isinstance(exc, BaselineNotFoundError):
         return 404, "baseline_not_found", "baseline not found"
     if isinstance(exc, BenchmarkNotCompletedError):

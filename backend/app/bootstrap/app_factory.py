@@ -9,6 +9,7 @@ from fastapi import FastAPI
 
 from app.adapters.inbound.http.access_log import AccessLogMiddleware
 from app.adapters.inbound.http.benchmark_jobs import benchmark_jobs_router
+from app.adapters.inbound.http.benchmark_matrix import benchmark_matrix_router
 from app.adapters.inbound.http.benchmarks import benchmarks_router
 from app.adapters.inbound.http.body_limit import BodyLimitMiddleware
 from app.adapters.inbound.http.dependencies import ApiDependencies
@@ -58,6 +59,9 @@ def create_app(container: Container | None = None) -> FastAPI:
         interrupted_jobs = container.benchmark_jobs.recover()
         if interrupted_jobs:
             logger.warning("benchmark_jobs_interrupted", extra={"count": interrupted_jobs})
+        interrupted_matrices = container.precision_matrices.recover_interrupted()
+        if interrupted_matrices:
+            logger.warning("matrices_interrupted", extra={"count": interrupted_matrices})
         if container.settings.autoload_model:
             try:
                 container.load_model.execute()
@@ -102,6 +106,8 @@ def create_app(container: Container | None = None) -> FastAPI:
         manage_baselines=container.manage_baselines,
         check_regression=container.check_regression,
         estimate_cost=container.estimate_cost,
+        precision_matrices=container.precision_matrices,
+        read_matrix=container.read_matrix,
         worker_broker=container.worker_broker,
         worker_token=container.settings.worker_token,
         model_spec=container.settings.to_model_spec(),
@@ -132,6 +138,7 @@ def create_app(container: Container | None = None) -> FastAPI:
     app.include_router(runs_router)
     # Declared first so "/benchmarks/jobs" is not read as a benchmark ID.
     app.include_router(benchmark_jobs_router)
+    app.include_router(benchmark_matrix_router)
     app.include_router(benchmarks_router)
     app.include_router(experiments_router)
     app.include_router(evaluations_router)
