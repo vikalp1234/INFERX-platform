@@ -11,7 +11,7 @@ The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVIS
 | Route | Purpose |
 |---|---|
 | `GET /health` | Process liveness only; never checks the model |
-| `GET /v1/model` | `{"loaded": bool, "state": str, "model_id": str, "revision": str, "control_enabled": bool}` (`control_enabled` mirrors `INFERX_MODEL_CONTROL_ENABLED`; the load/unload responses carry the same shape); `state` ∈ unloaded, loading, ready, busy, unloading, error; since v2.1.0 also `"engine": {"name", "version", "capabilities": {<ten booleans>}}` (see [Engines and capabilities](#engines-and-capabilities-v210)) |
+| `GET /v1/model` | `{"loaded": bool, "state": str, "model_id": str, "revision": str, "control_enabled": bool}` (`control_enabled` mirrors `INFERX_MODEL_CONTROL_ENABLED`; the load/unload responses carry the same shape); `state` ∈ unloaded, loading, ready, busy, unloading, error; since v2.1.0 also `"engine": {"name", "version", "capabilities": {<ten booleans>}, "precisions": [...]}` (see [Engines and capabilities](#engines-and-capabilities-v210)) |
 | `POST /v1/model/load` | Load the configured pinned model (idempotent). **403 `control_disabled` unless `INFERX_MODEL_CONTROL_ENABLED=true`** |
 | `POST /v1/model/unload` | Unload (idempotent). Refused with 409 `model_busy` while any inference runs. Same 403 default |
 | `GET /v1/runs` | Run history, newest first: `?limit=1..100` (default 20), `?offset>=0`, `?status=completed\|failed\|cancelled` → `{items, total, limit, offset}` |
@@ -25,6 +25,9 @@ The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVIS
 | `GET /v1/benchmarks/baselines/{name}` / `DELETE` | One baseline, or 204; 404 `baseline_not_found` |
 | `GET /v1/benchmarks/regression?baseline=&candidate=&tolerance_percent=5` | Regression verdict per metric for a record against a named baseline (see below); 404 `baseline_not_found` or `benchmark_not_found`; `tolerance_percent` 0 to 100 |
 | `GET /v1/benchmarks/cost?benchmark_id=&hourly_price=&currency=` | Cost estimate for a completed record from a price you supply (see below); `hourly_price` > 0 and at most 1,000,000, `currency` three capital letters |
+| `POST /v1/benchmarks/matrix` | Start a precision matrix (202): body `{prompt, max_new_tokens, warmup_runs, measured_runs, label?, precisions: [...]}`; 1 to 4 of `checkpoint`, `bfloat16`, `float16`, `int8_dynamic` (float32 is always run first as the reference); greedy decoding only (any sampling field is 422); 422 `matrix_unavailable` unless benchmark jobs run in a worker process; 429 `overloaded` while any job runs (see [Precision matrix](#precision-matrix-v321)) |
+| `GET /v1/benchmarks/matrix` / `GET /v1/benchmarks/matrix/{id}` | List (newest first, at most 50) or one matrix; the single-matrix response adds a `speed` verdict list per completed variant; 404 `matrix_not_found` |
+| `POST /v1/benchmarks/matrix/{id}/cancel` | Stop after the current variant; finished variants are kept |
 | `GET /v1/benchmarks/{id}` | One record (raw observations, summaries, config, environment, limitations) |
 | `GET /v1/benchmarks/{id}/export?format=csv\|json` | CSV (one row per observation, numbers and the ID only) or the full JSON record |
 | `DELETE /v1/benchmarks/{id}` | 204, or 404 `benchmark_not_found` |
@@ -89,7 +92,7 @@ An **experiment** is a saved question plus a protocol: either `repeat` (one prom
 
 The engine is chosen by configuration (`INFERX_ENGINE`, default `transformers`, the only registered engine), never by a request. `GET /v1/model` reports its `name`, `version` and ten capability flags, in this order: `streaming`, `cancellation`, `seed`, `top_k`, `top_p`, `repetition_penalty`, `token_timings`, `kv_cache_estimate`, `batching`, `quantization`. A flag is `true` only if the engine genuinely supports it; nothing is emulated.
 
-A request that **uses** a control the engine lacks gets `422 unsupported_capability` before any work starts (before the request queue, so it never waits): `top_k`, `top_p`, `seed` count as used when not null (`seed: 0` is used), `repetition_penalty` when not 1.0. `/v1/generate/stream` also needs `streaming`; benchmarks, benchmark jobs and experiment runs need `token_timings` (sweeps also `kv_cache_estimate`). `temperature`, `max_new_tokens` and greedy decoding are baseline for every engine. New benchmarks, runs and reports record `engine` and `engine_version` in their environment (older records lack them). The `transformers` engine supports everything except `batching` and `quantization`.
+A request that **uses** a control the engine lacks gets `422 unsupported_capability` before any work starts (before the request queue, so it never waits): `top_k`, `top_p`, `seed` count as used when not null (`seed: 0` is used), `repetition_penalty` when not 1.0. `/v1/generate/stream` also needs `streaming`; benchmarks, benchmark jobs and experiment runs need `token_timings` (sweeps also `kv_cache_estimate`). `temperature`, `max_new_tokens` and greedy decoding are baseline for every engine. New benchmarks, runs and reports record `engine` and `engine_version` in their environment (older records lack them). The `transformers` engine supports everything except `batching`; `quantization` means INT8 dynamic quantization on CPU (v3.2.1), and `engine.precisions` lists the load precisions it reports. The server loads its own model in `INFERX_MODEL_PRECISION` (default `checkpoint`).
 
 ## Evaluation (v2.2.0)
 
@@ -228,3 +231,12 @@ Authentication, per-user rate limits, load/unload timeouts, cancel-by-ID, stop s
 ## Shutdown behavior (v1.1.0)
 
 Run the server with `uvicorn app.main:app --timeout-graceful-shutdown 10`: uvicorn only runs the app's shutdown hook after open connections close, so without the flag an in-flight stream delays shutdown until it ends (observed: 14.9 s). When the server stops (SIGTERM/Ctrl+C), the app cancels active and queued streams (recorded as `cancelled`) benchmark jobs and experiment runs (partial record stored as `cancelled`), waits up to `INFERX_SHUTDOWN_GRACE_S` (default 10 s) for work to drain, unloads the model if it is idle, and closes the database engine. A generation that ignores cancel (for example a long non-streaming `generate` inside a benchmark) can outlast the grace period: the model is then left loaded and the process exits when the server's own timeout ends. In-flight jobs are not resumed after a restart.
+
+## Precision matrix (v3.2.1)
+
+`POST /v1/benchmarks/matrix` benchmarks one prompt at several precisions, one after another, each in its own worker process, and compares each with a float32 reference run first. Each variant is an ordinary benchmark record (so the regression and cost routes work on it) whose `environment` carries `precision` and `resolved_dtype`. The response lists `variants` in run order: `precision`, `status` (`pending`, `running`, `completed`, `failed`, `cancelled`, `skipped`), `resolved_dtype`, `benchmark_id`, `error_code`, `agreement`, `deterministic` and, on `GET`, `speed`.
+
+- `agreement` (not on the reference): `exact_match`, `common_prefix_tokens`, `output_tokens`, `reference_tokens`, `position_agreement` (equal positions divided by the longer length). It is computed from the first measured run's output token ids during the run; the ids are discarded and never stored or logged. It is agreement with float32 on one prompt, not accuracy. `deterministic` says whether every measured run of the variant produced the same ids.
+- `speed`: for `ttft_ms`, `tpot_ms`, `total_ms`, `decode_tps` the v3.2.0 verdict of the variant against the float32 record (5% tolerance), computed on each read.
+- Matrix `status`: `completed` when the reference finished (a variant can still be `failed`), `failed` when the reference failed or a restart interrupted it, `cancelled`.
+- Only benchmark mode `process` supports it; `inline` and `remote` return 422 `matrix_unavailable`. The API keeps the request gate and the model busy while it runs, as for any job, and each variant loads its own model copy in turn.
