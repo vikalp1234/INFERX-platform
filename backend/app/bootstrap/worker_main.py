@@ -10,7 +10,9 @@ from multiprocessing.connection import Connection
 from app.adapters.outbound.worker.child import serve
 from app.application.dto.benchmark_task import BenchmarkTask
 from app.application.ports.outbound.benchmark_worker import BenchmarkWorkerPort
+from app.application.ports.outbound.environment_probe import EnvironmentProbePort
 from app.application.request_context import request_id_var
+from app.application.services.precision_probe import PrecisionAwareProbe
 from app.application.services.resource_sampler import ResourceSampler
 from app.application.use_cases.measure_benchmark import MeasureBenchmark
 from app.infrastructure.config.settings import Settings
@@ -24,7 +26,7 @@ EXECUTION_LABEL = "worker_process"
 class _WorkerProbe:
     """The usual environment facts, plus where the measuring happened."""
 
-    def __init__(self, inner: SystemEnvironmentProbe) -> None:
+    def __init__(self, inner: EnvironmentProbePort) -> None:
         self._inner = inner
 
     def snapshot(self) -> dict[str, str]:
@@ -53,10 +55,14 @@ def main(conn: Connection, settings: Settings) -> None:
 
         execution = _build_execution(settings)
         spec = settings.to_model_spec()
-        execution.load(spec)  # a failure here is reported to the API as model_load_failed
+        execution.load(
+            spec, settings.model_precision
+        )  # a failure here is reported to the API as model_load_failed
         caps = execution.capabilities()
         probe = _WorkerProbe(
-            SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version)
+            PrecisionAwareProbe(
+                SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version), execution
+            )
         )
         sampler = ResourceSampler(PsutilResourceProbe(), settings.resource_sample_interval_ms)
         return _Scoped(MeasureBenchmark(execution, probe, spec, sampler=sampler))

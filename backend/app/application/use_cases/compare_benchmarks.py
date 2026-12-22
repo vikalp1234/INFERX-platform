@@ -46,6 +46,11 @@ def comparison_warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ..
             and a.environment["engine"] != b.environment["engine"],
             "engine differs between the two benchmarks",
         ),
+        (
+            (a.environment.get("precision"), a.environment.get("resolved_dtype"))
+            != (b.environment.get("precision"), b.environment.get("resolved_dtype")),
+            "precision differs between the two benchmarks",
+        ),
         (a.measured_runs != b.measured_runs, "requested measured run counts differ"),
         (a.status == "failed", "benchmark A failed part-way; its observations are incomplete"),
         (b.status == "failed", "benchmark B failed part-way; its observations are incomplete"),

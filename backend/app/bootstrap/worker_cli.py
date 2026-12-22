@@ -28,6 +28,8 @@ from app.adapters.outbound.worker.http_client import (
 from app.adapters.worker_messages import encode_record
 from app.application.dto.worker_view import WorkerInfo
 from app.application.ports.outbound.benchmark_worker import BenchmarkWorkerPort
+from app.application.ports.outbound.environment_probe import EnvironmentProbePort
+from app.application.services.precision_probe import PrecisionAwareProbe
 from app.application.services.resource_sampler import ResourceSampler
 from app.application.services.worker_broker import ClaimedTask
 from app.application.use_cases.measure_benchmark import MeasureBenchmark
@@ -76,7 +78,7 @@ def _refusal(settings: Settings) -> str | None:
 class _RemoteProbe:
     """The usual environment facts, plus where and by whom the measuring happened."""
 
-    def __init__(self, inner: SystemEnvironmentProbe, name: str) -> None:
+    def __init__(self, inner: EnvironmentProbePort, name: str) -> None:
         self._inner, self._name = inner, name
 
     def snapshot(self) -> dict[str, str]:
@@ -89,9 +91,11 @@ def _real_factory(settings: Settings, name: str) -> MeasurerFactory:
 
         execution = _build_execution(settings)
         spec = settings.to_model_spec()
-        execution.load(spec)
+        execution.load(spec, settings.model_precision)
         caps = execution.capabilities()
-        system = SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version)
+        system = PrecisionAwareProbe(
+            SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version), execution
+        )
         sampler = ResourceSampler(PsutilResourceProbe(), settings.resource_sample_interval_ms)
         measurer = MeasureBenchmark(execution, _RemoteProbe(system, name), spec, sampler=sampler)
         return _Scoped(measurer), caps.engine, caps.engine_version

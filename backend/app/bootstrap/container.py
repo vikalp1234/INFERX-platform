@@ -38,6 +38,7 @@ from app.application.services.evaluation_jobs import EvaluationJobs
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.model_lifecycle import ModelLifecycleService
+from app.application.services.precision_probe import PrecisionAwareProbe
 from app.application.services.remote_benchmark_worker import RemoteBenchmarkWorker
 from app.application.services.request_gate import RequestGate
 from app.application.services.resource_sampler import ResourceSampler
@@ -230,7 +231,9 @@ def build_container(
     registry = InMemoryMetrics(settings.event_buffer_size)
     recorder = RunRecorder(
         run_repository,
-        SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version),
+        PrecisionAwareProbe(
+            SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version), execution
+        ),
         settings.to_model_spec(),
         metrics=registry,
     )
@@ -243,8 +246,11 @@ def build_container(
         load_timeout_s=settings.model_load_timeout_s,
         unload_timeout_s=settings.model_unload_timeout_s,
         metrics=registry,
+        precision=settings.model_precision,
     )
-    probe = SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version)
+    probe = PrecisionAwareProbe(
+        SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version), execution
+    )
     resource_probe = resource_probe or PsutilResourceProbe()
     run_benchmark = RunBenchmark(
         execution,

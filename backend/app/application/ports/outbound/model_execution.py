@@ -9,6 +9,7 @@ from app.domain.inference.generation import (
     TokenizationResult,
 )
 from app.domain.inference.kv_cache import ModelArchitecture
+from app.domain.inference.precision import LoadedPrecision
 from app.domain.inference.streaming import StreamItem
 from app.domain.models.model_spec import ModelSpec
 
@@ -17,6 +18,8 @@ class ModelExecutionPort(Protocol):
     """What use cases need from a model runtime.
 
     Contract:
+    - ``load(spec, precision)`` loads in that precision; one the engine cannot provide raises
+      ``ModelLoadError`` (never a silent fallback). ``loaded_precision`` is ``None`` when unloaded.
     - ``load`` failure raises ``ModelLoadError`` and leaves the port unloaded.
     - ``tokenize``/``generate`` before a successful load raise ``ModelNotLoadedError``.
     - Runtime failures raise ``InferenceFailedError``.
@@ -33,7 +36,9 @@ class ModelExecutionPort(Protocol):
 
     def capabilities(self) -> EngineCapabilities: ...
 
-    def load(self, spec: ModelSpec) -> None: ...
+    def load(self, spec: ModelSpec, precision: str = "checkpoint") -> None: ...
+
+    def loaded_precision(self) -> LoadedPrecision | None: ...
 
     def unload(self) -> None: ...
 
