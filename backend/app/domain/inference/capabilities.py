@@ -37,6 +37,7 @@ class EngineCapabilities:
     kv_cache_estimate: bool = False
     batching: bool = False
     quantization: bool = False
+    precisions: tuple[str, ...] = ()  # load precisions the engine really supports
 
     def flags(self) -> dict[str, bool]:
         return {name: getattr(self, name) for name in CAPABILITY_NAMES}

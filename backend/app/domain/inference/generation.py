@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from app.domain.exceptions import InvalidGenerationConfigError
@@ -67,6 +67,8 @@ class GenerationResult:
     output_tokens: int
     timings: GenerationTimings | None = None
     finish_reason: FinishReason | None = None
+    # Output token ids can be decoded back to text: in memory only, never stored or logged.
+    token_ids: tuple[int, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True)
