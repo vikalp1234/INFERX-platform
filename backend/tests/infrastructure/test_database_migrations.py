@@ -199,3 +199,24 @@ def test_0008_creates_and_drops_only_the_baselines_table(tmp_path):
     command.downgrade(config, "0007")
     tables = set(inspect(engine).get_table_names())
     assert "benchmark_baselines" not in tables and "benchmark_runs" in tables
+
+
+def test_0009_creates_and_drops_only_the_matrices_table(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    url = f"sqlite:///{tmp_path / 'm9.db'}"
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).parents[2] / "migrations"))
+    config.attributes["url"] = url
+    command.upgrade(config, "0008")
+    engine = build_engine(url)
+    assert "benchmark_matrices" not in inspect(engine).get_table_names()
+    command.upgrade(config, "0009")
+    tables = set(inspect(engine).get_table_names())
+    assert {"benchmark_matrices", "benchmark_baselines", "benchmark_jobs"} <= tables
+    command.downgrade(config, "0008")
+    tables = set(inspect(engine).get_table_names())
+    assert "benchmark_matrices" not in tables and "benchmark_baselines" in tables

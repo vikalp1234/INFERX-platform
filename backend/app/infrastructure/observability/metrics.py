@@ -40,7 +40,7 @@ _STATUS_CLASSES = frozenset({"2xx", "3xx", "4xx", "5xx", "aborted"})
 _KINDS = frozenset({"generate", "stream", "benchmark_run", "evaluation_item"})
 _OUTCOMES = frozenset({"completed", "failed", "cancelled"})
 _WORKER_OUTCOMES = frozenset({"completed", "failed", "cancelled", "crashed", "timeout"})
-_JOB_KINDS = frozenset({"benchmark", "experiment", "evaluation"})
+_JOB_KINDS = frozenset({"benchmark", "experiment", "evaluation", "matrix"})
 _MAX_OPEN_VALUES = 64
 
 

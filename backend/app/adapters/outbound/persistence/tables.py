@@ -150,6 +150,23 @@ class BenchmarkBaselineRow(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
 
 
+class BenchmarkMatrixRow(Base):
+    """One precision matrix. No column can hold prompt, generated text or output token ids."""
+
+    __tablename__ = "benchmark_matrices"
+    __table_args__ = (Index("ix_benchmark_matrices_created_at", "created_at"),)
+
+    matrix_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    prompt_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_chars: Mapped[int] = mapped_column(Integer, nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    variants: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+
+
 class EvaluationRunRow(Base):
     """One finished evaluation. No column can hold dataset or generated text."""
 

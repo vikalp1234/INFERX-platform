@@ -95,6 +95,18 @@ class InvalidBenchmarkConfigError(InferxError):
     code = "invalid_request"
 
 
+class MatrixNotFoundError(InferxError):
+    """No precision matrix with that ID."""
+
+    code = "matrix_not_found"
+
+
+class MatrixUnavailableError(InferxError):
+    """Precision matrices need benchmark jobs to run in a worker process on this server."""
+
+    code = "matrix_unavailable"
+
+
 class BaselineNotFoundError(InferxError):
     """No baseline exists with that name."""
 
