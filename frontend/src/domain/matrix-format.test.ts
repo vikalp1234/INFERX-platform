@@ -33,4 +33,5 @@ it("the caption says agreement is with float32 on one prompt and is not accuracy
   expect(MATRIX_CAPTION).toMatch(/float32/);
   expect(MATRIX_CAPTION).toMatch(/one prompt/i);
   expect(MATRIX_CAPTION).toMatch(/not accuracy/i);
+  expect(MATRIX_CAPTION).toMatch(/one after another/i);
 });

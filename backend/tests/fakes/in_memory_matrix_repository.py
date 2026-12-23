@@ -33,6 +33,10 @@ class InMemoryMatrixRepository:
         self._check()
         return len(self._rows)
 
+    def delete(self, matrix_id: str) -> bool:
+        self._check()
+        return self._rows.pop(matrix_id, None) is not None
+
     def mark_interrupted(self, finished_at: datetime) -> int:
         self._check()
         n = 0

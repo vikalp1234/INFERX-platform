@@ -41,6 +41,8 @@ export interface InferxApi {
   startMatrix(input: MatrixInput): Promise<MatrixResult>;
   getMatrix(matrixId: string): Promise<MatrixResult>;
   cancelMatrix(matrixId: string): Promise<MatrixResult>;
+  listMatrices(): Promise<MatrixResult[]>;
+  deleteMatrix(matrixId: string): Promise<void>;
   deleteBenchmark(id: string): Promise<void>;
   exportBenchmark(id: string, format: "csv" | "json"): Promise<ExportedFile>;
   createExperiment(req: ExperimentRequest): Promise<Experiment>;

@@ -87,8 +87,12 @@ class RunRecorder:
         result: GenerationResult | None,
         error_code: str | None,
     ) -> InferenceRunRecord:
-        if self._environment is None:
-            self._environment = dict(self._probe.snapshot())
+        environment = self._environment
+        if environment is None:
+            environment = dict(self._probe.snapshot())
+            # Read while the model was being unloaded: true of nothing, so never remembered.
+            if environment.get("precision") != "not loaded":
+                self._environment = environment
         timings = result.timings if result is not None else None
         offsets: tuple[int, ...] = ()
         if timings is not None:
@@ -110,5 +114,5 @@ class RunRecorder:
             tpot_ms=timings.tpot_ms if timings else None,
             decode_tps=timings.decode_tps if timings else None,
             total_ms=timings.total_ms if timings else None,
-            environment=self._environment,
+            environment=environment,
         )

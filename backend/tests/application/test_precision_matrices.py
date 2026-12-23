@@ -1,3 +1,4 @@
+import contextlib
 import threading
 import time
 from datetime import UTC, datetime
@@ -8,6 +9,7 @@ from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.services.precision_matrices import PrecisionMatrices
 from app.domain.exceptions import (
     InvalidBenchmarkConfigError,
+    MatrixLimitError,
     MatrixNotFoundError,
     MatrixUnavailableError,
     OverloadedError,
@@ -28,11 +30,15 @@ class FakeRunner:
         self.calls, self.ids, self.script = [], ids or {}, script or {}
         self.hook, self.gate, self.validated = hook, gate, 0
 
+    def hold(self, cancel=None):
+        return contextlib.nullcontext()
+
     def validate(self, *args, **kwargs):
         self.validated += 1
 
     def execute(self, prompt, config, warmup, measured, label, cancel=None, on_progress=None,
-                tag=None, on_attempt=None, precision="checkpoint", on_output=None):  # fmt: skip
+                tag=None, on_attempt=None, precision="checkpoint",
+                on_output=None, held=False):  # fmt: skip
         self.calls.append(precision)
         if self.gate is not None:
             self.gate.wait(5)
@@ -204,7 +210,7 @@ def test_too_many_stored_matrices_is_refused():
 
     for i in range(50):
         repo.save(matrix(f"old{i}", "completed"))
-    with pytest.raises(OverloadedError):
+    with pytest.raises(MatrixLimitError):
         service.start("hello", CONFIG, 1, 5, None, ["bfloat16"])
 
 

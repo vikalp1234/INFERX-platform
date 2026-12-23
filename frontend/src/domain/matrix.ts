@@ -1,3 +1,4 @@
+import type { BenchmarkMetricKey } from "./benchmark";
 import type { MetricJudgement } from "./regression";
 
 export type MatrixStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
@@ -21,6 +22,10 @@ export interface MatrixVariant {
   agreement: Agreement | null;
   deterministic: boolean | null;
   speed: MetricJudgement[] | null;
+  /** Medians of this variant's record; null until it is measured (and in list results). */
+  medians: Record<BenchmarkMetricKey, number | null> | null;
+  /** True when its outputs are not the reference's length, so total time is not compared. */
+  lengthsDiffer: boolean | null;
 }
 
 export interface MatrixResult {

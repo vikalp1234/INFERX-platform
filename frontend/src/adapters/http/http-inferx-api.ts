@@ -12,7 +12,7 @@ import type { TokenizeResult } from "../../domain/tokenize";
 import type { MatrixInput, MatrixResult } from "../../domain/matrix";
 import type { Baseline, CostResult, RegressionResult } from "../../domain/regression";
 import { type SseMessage, parseSse } from "./sse";
-import { toBenchmark, toEvaluation, toEvaluationComparison, toEvaluationJob, toEvaluationJobList, toEvaluationPage, toEvaluators, toSampleDatasets, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toBaseline, toBaselineList, toMatrix, toCost, toRegression, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult, toFailureEventPage, toObservabilitySummary } from "./mappers";
+import { toBenchmark, toEvaluation, toEvaluationComparison, toEvaluationJob, toEvaluationJobList, toEvaluationPage, toEvaluators, toSampleDatasets, toExperiment, toExperimentPage, toExperimentResults, toExperimentRun, toExperimentRunList, toGenerationMetrics, toBenchmarkPage, toComparison, toBaseline, toBaselineList, toMatrix, toMatrixList, toCost, toRegression, toJob, toJobList, toModelStatus, toRunDetail, toRunPage, toSystemResources, toTokenizeResult, toFailureEventPage, toObservabilitySummary } from "./mappers";
 
 export function generateBody(req: GenerateRequest): Record<string, unknown> {
   return {
@@ -205,6 +205,14 @@ export class HttpInferxApi implements InferxApi {
 
   async cancelMatrix(matrixId: string): Promise<MatrixResult> {
     return toMatrix(await this.request(`/v1/benchmarks/matrix/${encodeURIComponent(matrixId)}/cancel`, { method: "POST" }));
+  }
+
+  async listMatrices(): Promise<MatrixResult[]> {
+    return toMatrixList(await this.request("/v1/benchmarks/matrix"));
+  }
+
+  async deleteMatrix(matrixId: string): Promise<void> {
+    await this.fetchOk(`/v1/benchmarks/matrix/${encodeURIComponent(matrixId)}`, { method: "DELETE" });
   }
 
   async deleteBenchmark(id: string): Promise<void> {

@@ -9,7 +9,8 @@ docs/benchmark-protocol.md for what this is not.
 import logging
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 
 from app.application.dto.benchmark_task import BenchmarkTask
@@ -105,6 +106,12 @@ class RunBenchmark:
         validate_counts(warmup_runs, measured_runs)
         validate_label(label)
 
+    @contextmanager
+    def hold(self, cancel: threading.Event | None = None) -> Iterator[None]:
+        """Keep the gate slot and the model busy across several ``execute(held=True)`` calls."""
+        with self._gate.acquire(cancel), self._lifecycle.inference():
+            yield
+
     def execute(
         self,
         prompt: str,
@@ -118,6 +125,7 @@ class RunBenchmark:
         on_attempt: Callable[[int], None] | None = None,
         precision: str | None = None,
         on_output: OutputCallback | None = None,
+        held: bool = False,
     ) -> BenchmarkRecord:
         """Run the benchmark. A set ``cancel`` event stops it before the next generation and
         stores the partial record as ``cancelled``."""
@@ -128,7 +136,7 @@ class RunBenchmark:
             prompt, config, warmup_runs, measured_runs, label, tag, request_id_var.get(),
             precision, on_output is not None,
         )  # fmt: skip
-        with self._gate.acquire(cancel), self._lifecycle.inference():
+        with nullcontext() if held else self.hold(cancel):
             record = self._measurer.run(task, cancel, on_progress, on_attempt, on_output)
         self._count(record)
         self._repository.add(record)

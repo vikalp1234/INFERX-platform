@@ -670,6 +670,12 @@ function toAgreement(data: unknown): Agreement | null {
   };
 }
 
+function toMedians(data: unknown): MatrixVariant["medians"] {
+  if (typeof data !== "object" || data === null) return null;
+  const m = data as Json;
+  return { ttft_ms: numOrNull(m["ttft_ms"]), tpot_ms: numOrNull(m["tpot_ms"]), total_ms: numOrNull(m["total_ms"]), decode_tps: numOrNull(m["decode_tps"]) };
+}
+
 function toVariant(data: unknown): MatrixVariant {
   const v = asRecord(data, "matrix variant");
   const status = str(v["status"], "matrix variant") as VariantStatus;
@@ -683,6 +689,8 @@ function toVariant(data: unknown): MatrixVariant {
     agreement: toAgreement(v["agreement"]),
     deterministic: typeof v["deterministic"] === "boolean" ? v["deterministic"] : null,
     speed: Array.isArray(v["speed"]) ? v["speed"].map(toJudgement) : null,
+    medians: toMedians(v["medians"]),
+    lengthsDiffer: typeof v["lengths_differ"] === "boolean" ? v["lengths_differ"] : null,
   };
 }
 

@@ -184,6 +184,14 @@ export class DemoInferxApi implements InferxApi {
     return Promise.reject(matrixRefused());
   }
 
+  listMatrices(): Promise<MatrixResult[]> {
+    return Promise.resolve([]);
+  }
+
+  deleteMatrix(): Promise<void> {
+    return Promise.reject(matrixRefused());
+  }
+
   compareBenchmarks(aId: string, bId: string): Promise<BenchmarkComparison> {
     try {
       const a = this.find(aId);

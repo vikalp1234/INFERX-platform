@@ -148,6 +148,8 @@ class MatrixVariantResponse(BaseModel):
     agreement: AgreementResponse | None
     deterministic: bool | None
     speed: list["MetricJudgementResponse"] | None
+    medians: dict[str, float | None] | None
+    lengths_differ: bool | None
 
 
 class MatrixResponse(BaseModel):

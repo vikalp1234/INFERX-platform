@@ -208,3 +208,27 @@ def test_a_marker_prompt_and_its_output_ids_leave_no_trace(tmp_path, caplog):
     assert "benchmark_matrices" in " ".join(
         inspect(build_engine(f"sqlite:///{tmp_path / 'inferx-test.db'}")).get_table_names()
     )
+
+
+def test_a_finished_matrix_can_be_deleted_over_the_api():
+    client, _ = make()
+    with client:
+        first = client.post("/v1/benchmarks/matrix", json={**BODY, "measured_runs": 200}).json()
+        url = f"/v1/benchmarks/matrix/{first['matrix_id']}"
+        assert_error(client.delete(url), 409, "matrix_running")
+        client.post(f"{url}/cancel")
+        poll(client, first["matrix_id"], {"cancelled", "completed"})
+        assert client.delete(url).status_code == 204
+        assert_error(client.get(url), 404, "matrix_not_found")
+        assert_error(client.delete(url), 404, "matrix_not_found")
+
+
+def test_the_single_matrix_response_carries_medians_and_the_length_flag():
+    client, _ = make()
+    with client:
+        started = client.post("/v1/benchmarks/matrix", json=BODY).json()
+        body = poll(client, started["matrix_id"], {"completed"})
+    by = {v["precision"]: v for v in body["variants"]}
+    assert set(by["float32"]["medians"]) == {"ttft_ms", "tpot_ms", "total_ms", "decode_tps"}
+    assert by["float32"]["lengths_differ"] is None
+    assert by["bfloat16"]["lengths_differ"] is False

@@ -66,3 +66,11 @@ class MatrixRepositoryContract:
         assert repo.get("q").status == "failed" and repo.get("q").error_code == "interrupted"
         assert repo.get("r").finished_at == T0 + timedelta(hours=1)
         assert repo.get("c").status == "completed"
+
+    def test_delete_removes_one_and_says_whether_it_existed(self, tmp_path):
+        repo = self.make_repo(tmp_path)
+        repo.save(matrix())
+        repo.save(matrix("m2"))
+        assert repo.delete("m1") is True
+        assert repo.delete("m1") is False
+        assert repo.get("m1") is None and repo.count() == 1

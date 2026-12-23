@@ -29,7 +29,9 @@ from app.domain.exceptions import (
     InvalidGenerationConfigError,
     InvalidPromptError,
     InvalidWorkerMessageError,
+    MatrixLimitError,
     MatrixNotFoundError,
+    MatrixRunningError,
     MatrixUnavailableError,
     ModelBusyError,
     ModelLoadError,
@@ -129,6 +131,10 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 404, "benchmark_not_found", "benchmark not found"
     if isinstance(exc, MatrixNotFoundError):
         return 404, "matrix_not_found", "matrix not found"
+    if isinstance(exc, MatrixRunningError):
+        return 409, "matrix_running", "cancel the matrix before deleting it"
+    if isinstance(exc, MatrixLimitError):
+        return 409, "matrix_limit_reached", "too many stored matrices; delete one to start another"
     if isinstance(exc, MatrixUnavailableError):
         return 422, "matrix_unavailable", str(exc)
     if isinstance(exc, BaselineNotFoundError):

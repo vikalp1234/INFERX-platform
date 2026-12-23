@@ -101,6 +101,18 @@ class MatrixNotFoundError(InferxError):
     code = "matrix_not_found"
 
 
+class MatrixRunningError(InferxError):
+    """A matrix that is still measuring cannot be deleted; cancel it first."""
+
+    code = "matrix_running"
+
+
+class MatrixLimitError(InferxError):
+    """The matrix store is full; delete one to start another."""
+
+    code = "matrix_limit_reached"
+
+
 class MatrixUnavailableError(InferxError):
     """Precision matrices need benchmark jobs to run in a worker process on this server."""
 

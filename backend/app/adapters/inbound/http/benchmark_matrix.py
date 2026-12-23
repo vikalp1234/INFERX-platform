@@ -1,7 +1,6 @@
 import dataclasses
-from collections.abc import Mapping
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.adapters.inbound.http.dependencies import Deps
 from app.adapters.inbound.http.schemas import (
@@ -13,17 +12,15 @@ from app.adapters.inbound.http.schemas import (
     MetricJudgementResponse,
 )
 from app.application.dto.matrix import MatrixRecord
-from app.domain.benchmarks.regression import MetricJudgement
+from app.application.use_cases.read_matrix import MatrixReport
 
 benchmark_matrix_router = APIRouter(prefix="/v1")
 
 
-def _matrix(
-    record: MatrixRecord, speed: Mapping[str, tuple[MetricJudgement, ...]] | None = None
-) -> MatrixResponse:
+def _matrix(record: MatrixRecord, report: MatrixReport | None = None) -> MatrixResponse:
     variants = []
     for v in record.variants:
-        judged = None if speed is None or v.precision not in speed else speed[v.precision]
+        judged = None if report is None else report.speed.get(v.precision)
         variants.append(
             MatrixVariantResponse(
                 precision=v.precision,
@@ -38,6 +35,10 @@ def _matrix(
                 speed=None
                 if judged is None
                 else [MetricJudgementResponse(**dataclasses.asdict(m)) for m in judged],
+                medians=None
+                if report is None or v.precision not in report.medians
+                else dict(report.medians[v.precision]),
+                lengths_differ=None if report is None else report.lengths_differ.get(v.precision),
             )
         )
     return MatrixResponse(
@@ -75,7 +76,7 @@ def list_matrices(deps: Deps) -> MatrixListResponse:
 @benchmark_matrix_router.get("/benchmarks/matrix/{matrix_id}", response_model=MatrixResponse)
 def get_matrix(matrix_id: str, deps: Deps) -> MatrixResponse:
     report = deps.read_matrix.report(deps.precision_matrices.get(matrix_id))
-    return _matrix(report.record, report.speed)
+    return _matrix(report.record, report)
 
 
 @benchmark_matrix_router.post(
@@ -83,3 +84,9 @@ def get_matrix(matrix_id: str, deps: Deps) -> MatrixResponse:
 )
 def cancel_matrix(matrix_id: str, deps: Deps) -> MatrixResponse:
     return _matrix(deps.precision_matrices.cancel(matrix_id))
+
+
+@benchmark_matrix_router.delete("/benchmarks/matrix/{matrix_id}", status_code=204)
+def delete_matrix(matrix_id: str, deps: Deps) -> Response:
+    deps.precision_matrices.delete(matrix_id)
+    return Response(status_code=204)

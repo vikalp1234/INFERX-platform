@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { useCancelMatrix, useMatrix, useStartMatrix } from "../../application/benchmark-queries";
+import { useCancelMatrix, useDeleteMatrix, useMatrix, useMatrixList, useStartMatrix } from "../../application/benchmark-queries";
 import { useModelStatus } from "../../application/queries";
 import { isMatrixActive, type MatrixResult, type MatrixVariant } from "../../domain/matrix";
 import { agreementText, MATRIX_CAPTION, validateMatrixInput } from "../../domain/matrix-format";
@@ -17,18 +17,45 @@ const COLUMNS: { key: BenchmarkMetricKey; label: string }[] = [
 
 const judgement = (v: MatrixVariant, metric: BenchmarkMetricKey) => v.speed?.find((j) => j.metric === metric) ?? null;
 
-/** The reference's median for a metric is the baseline side of any variant's verdict. */
-function referenceMedian(matrix: MatrixResult, metric: BenchmarkMetricKey): number | null {
-  for (const v of matrix.variants) {
-    const j = judgement(v, metric);
-    if (j) return j.medianBaseline;
+function SpeedCell({ matrix, variant }: { matrix: MatrixResult; variant: MatrixVariant }) {
+  if (variant.status !== "completed") {
+    return (
+      <span>
+        {variant.status}
+        {variant.errorCode ? ` (${variant.errorCode})` : ""}
+      </span>
+    );
   }
-  return null;
+  if (variant.precision === REFERENCE) return <span>reference</span>;
+  const total = judgement(variant, "total_ms");
+  const perToken = judgement(variant, "tpot_ms");
+  if (variant.lengthsDiffer) {
+    return (
+      <>
+        <span>Not compared: output length differs</span>
+        {perToken && perToken.verdict !== "insufficient_data" ? (
+          <>
+            <br />
+            <span className="text-xs">Time per token: {verdictText(perToken.verdict)}</span>
+          </>
+        ) : null}
+      </>
+    );
+  }
+  if (!total) return <span>{isMatrixActive(matrix) ? "Judged when the matrix finishes" : "—"}</span>;
+  return (
+    <>
+      <span className="font-semibold">{verdictText(total.verdict)}</span>
+      <br />
+      <span className="text-xs">
+        {formatNumber(total.difference)} ({formatPercent(total.differencePercent)}){total.intervalLow === null ? "" : `, 95% interval ${formatNumber(total.intervalLow)} to ${formatNumber(total.intervalHigh)}`}
+      </span>
+    </>
+  );
 }
 
 function Row({ matrix, variant }: { matrix: MatrixResult; variant: MatrixVariant }) {
   const isReference = variant.precision === REFERENCE;
-  const total = judgement(variant, "total_ms");
   return (
     <tr className="border-t" style={{ borderColor: "var(--border)" }}>
       <th scope="row" className="px-2 py-1 font-medium">
@@ -36,36 +63,23 @@ function Row({ matrix, variant }: { matrix: MatrixResult; variant: MatrixVariant
         <br />
         <span className="text-xs">{variant.resolvedDtype ?? "—"}</span>
       </th>
-      {COLUMNS.map(({ key }) => {
-        const j = judgement(variant, key);
-        const value = isReference ? referenceMedian(matrix, key) : (j?.medianCandidate ?? null);
-        return (
-          <td key={key} className="px-2 py-1">
-            {formatNumber(value)}
-          </td>
-        );
-      })}
+      {COLUMNS.map(({ key }) => (
+        <td key={key} className="px-2 py-1">
+          {formatNumber(variant.medians?.[key] ?? null)}
+        </td>
+      ))}
       <td className="px-2 py-1">
-        {variant.status !== "completed" ? (
-          <span>
-            {variant.status}
-            {variant.errorCode ? ` (${variant.errorCode})` : ""}
-          </span>
-        ) : isReference ? (
-          <span>reference</span>
-        ) : total ? (
-          <>
-            <span className="font-semibold">{verdictText(total.verdict)}</span>
-            <br />
-            <span className="text-xs">
-              {formatNumber(total.difference)} ({formatPercent(total.differencePercent)}){total.intervalLow === null ? "" : `, 95% interval ${formatNumber(total.intervalLow)} to ${formatNumber(total.intervalHigh)}`}
-            </span>
-          </>
-        ) : (
-          <span>—</span>
-        )}
+        <SpeedCell matrix={matrix} variant={variant} />
       </td>
-      <td className="px-2 py-1">{variant.agreement ? <span>{agreementText(variant.agreement)}</span> : <span>—</span>}</td>
+      <td className="px-2 py-1">
+        {variant.agreement ? <span>{agreementText(variant.agreement)}</span> : <span>—</span>}
+        {variant.deterministic === false ? (
+          <>
+            <br />
+            <span className="text-xs">Output differed between runs; agreement is from the first run.</span>
+          </>
+        ) : null}
+      </td>
     </tr>
   );
 }
@@ -76,12 +90,18 @@ export function MatrixPanel({ disabledReason }: { disabledReason: string | null 
   const status = useModelStatus();
   const start = useStartMatrix();
   const cancel = useCancelMatrix();
+  const remove = useDeleteMatrix();
+  const list = useMatrixList();
   const [matrixId, setMatrixId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [maxNewTokens, setMaxNewTokens] = useState("16");
   const [measuredRuns, setMeasuredRuns] = useState("5");
   const [warmupRuns, setWarmupRuns] = useState("1");
   const [chosen, setChosen] = useState<string[]>([]);
+  const stored = list.data ?? [];
+  // After a reload or a visit elsewhere, pick up the matrix that is still running.
+  const running = stored.find(isMatrixActive);
+  if (matrixId === null && running) setMatrixId(running.matrixId);
   const query = useMatrix(matrixId);
   const offered = (status.data?.engine?.precisions ?? []).filter((p) => p !== REFERENCE);
   const disabled = disabledReason !== null;
@@ -139,6 +159,28 @@ export function MatrixPanel({ disabledReason }: { disabledReason: string | null 
         ) : null}
       </div>
       {!disabled && problem && (prompt !== "" || chosen.length > 0) ? <p className="m-0 text-sm">{problem}</p> : null}
+      {stored.length > 0 ? (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="grid gap-1 text-sm">
+            Earlier matrices
+            <select value={matrixId ?? ""} onChange={(e) => setMatrixId(e.target.value || null)} disabled={disabled} className="rounded border px-2 py-1">
+              <option value="">Choose a matrix</option>
+              {stored.map((m) => (
+                <option key={m.matrixId} value={m.matrixId}>
+                  {`${m.createdAt.toLocaleString()} — ${m.status} — ${m.variants.map((v) => v.precision).join(", ")}`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {matrix && !active ? (
+            <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(matrix.matrixId, { onSuccess: () => setMatrixId(null) })} className="rounded border px-3 py-1">
+              Delete matrix
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {remove.isError ? <ErrorAlert failure={toFailure(remove.error)} /> : null}
+      {list.isError ? <ErrorAlert failure={toFailure(list.error)} /> : null}
       {start.isError ? <ErrorAlert failure={toFailure(start.error)} /> : null}
       {query.isError ? <ErrorAlert failure={toFailure(query.error)} /> : null}
       {cancel.isError ? <ErrorAlert failure={toFailure(cancel.error)} /> : null}

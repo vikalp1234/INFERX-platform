@@ -75,8 +75,15 @@ class TransformersInferenceAdapter:
             token_timings=True,
             kv_cache_estimate=True,
             quantization=True,
-            precisions=PRECISIONS if importlib.util.find_spec("torch") is not None else (),
+            precisions=self._precisions(),
         )
+
+    def _precisions(self) -> tuple[str, ...]:
+        if importlib.util.find_spec("torch") is None:
+            return ()
+        if self._device != "cpu":
+            return tuple(p for p in PRECISIONS if p != "int8_dynamic")
+        return PRECISIONS
 
     def is_loaded(self) -> bool:
         return self._model is not None and self._tokenizer is not None
@@ -142,11 +149,14 @@ class TransformersInferenceAdapter:
         engines = [e for e in torch.backends.quantized.supported_engines if e != "none"]
         if not engines:
             raise ModelLoadError("precision int8_dynamic needs a quantization engine; none found")
-        torch.backends.quantized.engine = engines[0]
+        # torch's own default first, then the native x86 backends, then the mobile one.
+        preferred = (torch.backends.quantized.engine, "x86", "fbgemm", "onednn", "qnnpack")
+        engine = next((e for e in preferred if e in engines), engines[0])
+        torch.backends.quantized.engine = engine
         quantized = torch.ao.quantization.quantize_dynamic(
             model, {torch.nn.Linear}, dtype=torch.qint8
         )
-        return quantized, f"int8 dynamic (Linear layers), {engines[0]}"
+        return quantized, f"int8 dynamic (Linear layers), {engine}"
 
     def unload(self) -> None:
         with self._lock:

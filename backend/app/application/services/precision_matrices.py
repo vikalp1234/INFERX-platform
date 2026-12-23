@@ -32,8 +32,12 @@ from app.application.use_cases.run_benchmark import RunBenchmark
 from app.domain.benchmarks.agreement import compare_outputs
 from app.domain.exceptions import (
     InvalidBenchmarkConfigError,
+    MatrixLimitError,
     MatrixNotFoundError,
+    MatrixRunningError,
     MatrixUnavailableError,
+    ModelLoadingError,
+    ModelNotLoadedError,
     OverloadedError,
     PersistenceUnavailableError,
     RequestCancelledError,
@@ -44,6 +48,21 @@ from app.domain.inference.precision import REFERENCE_PRECISION, validate_matrix_
 logger = logging.getLogger(__name__)
 
 MAX_MATRICES = 50
+
+# Errors that carry no ``code`` of their own.
+_CODES: tuple[tuple[type[Exception], str], ...] = (
+    (ModelNotLoadedError, "model_not_loaded"),
+    (ModelLoadingError, "model_loading"),
+    (OverloadedError, "overloaded"),
+    (PersistenceUnavailableError, "persistence_unavailable"),
+)
+
+
+def _failure_code(exc: Exception) -> str:
+    for kind, code in _CODES:
+        if isinstance(exc, kind):
+            return code
+    return str(getattr(exc, "code", "internal_error"))
 
 
 class _Live:
@@ -100,7 +119,7 @@ class PrecisionMatrices:
             raise InvalidBenchmarkConfigError("a precision matrix needs greedy decoding")
         self._runner.validate(prompt, config, warmup_runs, measured_runs, label)
         if self._stored_count() >= MAX_MATRICES:
-            raise OverloadedError("too many matrices")
+            raise MatrixLimitError("too many matrices")
         if not self._slot.try_acquire():
             raise OverloadedError("a benchmark is already running")
         order = (REFERENCE_PRECISION, *others)
@@ -172,6 +191,20 @@ class PrecisionMatrices:
             live.cancel.set()
         return live.record
 
+    def delete(self, matrix_id: str) -> None:
+        """Remove a finished matrix. Its benchmark records stay (they have their own delete)."""
+        with self._lock:
+            live = self._live.get(matrix_id)
+            if live is not None and live.active:
+                raise MatrixRunningError("cancel the matrix before deleting it")
+        if live is not None:
+            live.done.wait(5)  # its last save must not bring it back
+        found = self._matrices.delete(matrix_id)
+        with self._lock:
+            found = self._live.pop(matrix_id, None) is not None or found
+        if not found:
+            raise MatrixNotFoundError("matrix not found")
+
     def cancel_all(self) -> None:
         with self._lock:
             for live in self._live.values():
@@ -215,43 +248,47 @@ class PrecisionMatrices:
         reference_ids: tuple[int, ...] | None = None
         try:
             self._update(live, status="running")
-            for index, variant in enumerate(live.record.variants):
-                if live.cancel.is_set():
-                    final = "cancelled"
-                    self._skip_from(live, index)
-                    break
-                self._set_variant(live, index, replace(variant, status="running"))
-                captured: list[tuple[tuple[int, ...], bool]] = []
-                result, stop = self._run_variant(
-                    live, variant.precision, prompt, config, warmup_runs, measured_runs, label,
-                    captured,
-                )  # fmt: skip
-                if variant.precision == REFERENCE_PRECISION:
-                    if result.status != "completed":
-                        error_code = result.error_code
-                        final = "cancelled" if result.status == "cancelled" else "failed"
-                        self._set_variant(live, index, result)
+            with self._runner.hold(live.cancel):
+                for index, variant in enumerate(live.record.variants):
+                    if live.cancel.is_set():
+                        final = "cancelled"
+                        self._skip_from(live, index)
+                        break
+                    self._set_variant(live, index, replace(variant, status="running"))
+                    captured: list[tuple[tuple[int, ...], bool]] = []
+                    result, stop = self._run_variant(
+                        live, variant.precision, prompt, config, warmup_runs, measured_runs, label,
+                        captured,
+                    )  # fmt: skip
+                    if variant.precision == REFERENCE_PRECISION:
+                        if result.status != "completed":
+                            error_code = result.error_code
+                            final = "cancelled" if result.status == "cancelled" else "failed"
+                            self._set_variant(live, index, result)
+                            self._skip_from(live, index + 1)
+                            break
+                        reference_ids = captured[-1][0] if captured else None
+                    elif result.status == "completed" and captured:
+                        ids, same = captured[-1]
+                        agreement = (
+                            None if reference_ids is None else compare_outputs(reference_ids, ids)
+                        )
+                        result = replace(result, agreement=agreement, deterministic=same)
+                    if variant.precision == REFERENCE_PRECISION and captured:
+                        result = replace(result, deterministic=captured[-1][1])
+                    self._set_variant(live, index, result)
+                    if stop:
+                        final = "cancelled"
                         self._skip_from(live, index + 1)
                         break
-                    reference_ids = captured[-1][0] if captured else None
-                elif result.status == "completed" and captured:
-                    ids, same = captured[-1]
-                    agreement = (
-                        None if reference_ids is None else compare_outputs(reference_ids, ids)
-                    )
-                    result = replace(result, agreement=agreement, deterministic=same)
-                if variant.precision == REFERENCE_PRECISION and captured:
-                    result = replace(result, deterministic=captured[-1][1])
-                self._set_variant(live, index, result)
-                if stop:
-                    final = "cancelled"
-                    self._skip_from(live, index + 1)
-                    break
-            else:
-                final = "completed"
+                else:
+                    final = "completed"
+        except RequestCancelledError:  # cancelled while waiting for the model
+            final = "cancelled"
+            self._skip_pending(live)
         except Exception as exc:  # the matrix itself failed, not a variant
             logger.error("matrix_failed", extra={"error_type": type(exc).__name__})
-            error_code = getattr(exc, "code", "internal_error")
+            error_code = _failure_code(exc)
             final = "failed"
             self._skip_pending(live)
         finally:
@@ -276,12 +313,13 @@ class PrecisionMatrices:
             record = self._runner.execute(
                 prompt, config, warmup_runs, measured_runs, label, live.cancel,
                 precision=precision,
+                held=True,
                 on_output=lambda ids, same: captured.append((ids, same)),
             )  # fmt: skip
         except RequestCancelledError:
             return VariantResult(precision, "cancelled", None, None, None, None, None), True
         except Exception as exc:
-            code = getattr(exc, "code", "internal_error")
+            code = _failure_code(exc)
             logger.error("matrix_variant_failed", extra={"error_type": type(exc).__name__})
             return VariantResult(precision, "failed", None, None, code, None, None), False
         dtype = record.environment.get("resolved_dtype")

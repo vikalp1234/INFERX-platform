@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -113,6 +113,16 @@ class SqlAlchemyMatrixRepository:
         try:
             with self._sessions() as session:
                 return int(session.scalar(select(func.count(BenchmarkMatrixRow.matrix_id))) or 0)
+        except SQLAlchemyError as exc:
+            raise self._unavailable(exc) from exc
+
+    def delete(self, matrix_id: str) -> bool:
+        try:
+            with self._sessions() as session, session.begin():
+                result = session.execute(
+                    delete(BenchmarkMatrixRow).where(BenchmarkMatrixRow.matrix_id == matrix_id)
+                )
+                return bool(result.rowcount)
         except SQLAlchemyError as exc:
             raise self._unavailable(exc) from exc
 

@@ -126,3 +126,23 @@ def test_capabilities_list_every_precision_and_quantization():
     caps = TransformersInferenceAdapter().capabilities()
     assert caps.quantization is True
     assert set(caps.precisions) <= set(PRECISIONS) and "float32" in caps.precisions
+
+
+def test_int8_is_not_advertised_on_a_device_where_it_cannot_load():
+    precisions = TransformersInferenceAdapter(device="cuda").capabilities().precisions
+    assert "int8_dynamic" not in precisions
+
+
+@pytest.mark.parametrize(
+    "engines,expected",
+    [
+        (("qnnpack", "onednn", "x86", "fbgemm"), "x86"),
+        (("none", "qnnpack", "fbgemm"), "fbgemm"),
+        (("none", "qnnpack"), "qnnpack"),
+    ],
+)
+def test_int8_prefers_the_native_backend_over_the_mobile_one(monkeypatch, engines, expected):
+    _install(monkeypatch, engines=engines)
+    adapter = TransformersInferenceAdapter()
+    adapter.load(SPEC, "int8_dynamic")
+    assert adapter.loaded_precision().resolved.endswith(expected)

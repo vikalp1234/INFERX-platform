@@ -286,3 +286,27 @@ describe("HttpInferxApi precision matrix", () => {
     await expect(api.startMatrix({ prompt: "x", maxNewTokens: 8, warmupRuns: 1, measuredRuns: 5, precisions: ["bfloat16"] })).rejects.toMatchObject({ code: "matrix_unavailable" });
   });
 });
+
+describe("HttpInferxApi matrix list, delete and report fields", () => {
+  const variant = { precision: "float32", status: "completed", resolved_dtype: "float32", benchmark_id: "b1", error_code: null, agreement: null, deterministic: true, speed: null, medians: { ttft_ms: 1, tpot_ms: null, total_ms: 3, decode_tps: 4 }, lengths_differ: true };
+  const body = { matrix_id: "m1", status: "completed", created_at: "2026-12-22T09:00:00Z", finished_at: null, error_code: null, prompt_sha256: "a", prompt_chars: 1, config: {}, variants: [variant] };
+
+  it("lists matrices and maps medians and the length flag", async () => {
+    server.use(http.get(`${BASE}/v1/benchmarks/matrix`, () => HttpResponse.json({ items: [body] })));
+    const [first] = await api.listMatrices();
+    expect(first?.variants[0]?.medians).toEqual({ ttft_ms: 1, tpot_ms: null, total_ms: 3, decode_tps: 4 });
+    expect(first?.variants[0]?.lengthsDiffer).toBe(true);
+  });
+
+  it("deletes a matrix", async () => {
+    let called = false;
+    server.use(
+      http.delete(`${BASE}/v1/benchmarks/matrix/m1`, () => {
+        called = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await api.deleteMatrix("m1");
+    expect(called).toBe(true);
+  });
+});

@@ -69,7 +69,7 @@ class MeasureBenchmark:
         self._sampler = sampler
 
     def _require_precision(self, wanted: str | None) -> None:
-        if wanted is None or wanted == "checkpoint":
+        if wanted is None:
             return
         loaded = self._execution.loaded_precision()
         if loaded is None or loaded.requested != wanted:

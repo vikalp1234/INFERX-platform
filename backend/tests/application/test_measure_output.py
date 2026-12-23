@@ -76,4 +76,9 @@ def test_a_task_without_a_precision_is_accepted_whatever_is_loaded():
 
 def test_the_loaded_precision_and_checkpoint_are_accepted():
     measurer(precision="float32").run(task(precision="float32"))
-    measurer(precision="float32").run(task(precision="checkpoint"))
+    measurer().run(task(precision="checkpoint"))
+
+
+def test_a_checkpoint_task_is_refused_on_an_engine_loaded_in_another_precision():
+    with pytest.raises(InvalidBenchmarkConfigError):
+        measurer(precision="float16").run(task(precision="checkpoint"))
