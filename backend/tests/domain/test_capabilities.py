@@ -51,3 +51,11 @@ def test_error_message_names_controls_and_carries_names():
     assert str(err) == "this engine does not support: top_k, seed"
     assert err.names == ("top_k", "seed")
     assert err.code == "unsupported_capability"
+
+
+def test_precisions_default_to_none_and_are_not_a_capability_flag():
+    from app.domain.inference.capabilities import CAPABILITY_NAMES, EngineCapabilities
+
+    caps = EngineCapabilities(engine="x", engine_version="1")
+    assert caps.precisions == ()
+    assert "precisions" not in CAPABILITY_NAMES and "precisions" not in caps.flags()

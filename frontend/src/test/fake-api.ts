@@ -16,6 +16,7 @@ export const READY: ModelStatus = {
 export const REDUCED_ENGINE: EngineInfo = {
   name: "reduced",
   version: "0",
+  precisions: [],
   capabilities: { streaming: true, cancellation: false, seed: false, top_k: false, top_p: true, repetition_penalty: false, token_timings: true, kv_cache_estimate: true, batching: false, quantization: false },
 };
 export const engineWith = (flags: Partial<EngineInfo["capabilities"]>, name = "reduced"): EngineInfo => ({ ...REDUCED_ENGINE, name, capabilities: { ...REDUCED_ENGINE.capabilities, ...flags } });
@@ -47,6 +48,11 @@ export function makeApi(overrides: Partial<InferxApi> = {}): InferxApi {
     deleteBaseline: vi.fn(() => Promise.resolve()),
     checkRegression: vi.fn(() => Promise.reject(new Error("checkRegression not stubbed"))),
     estimateCost: vi.fn(() => Promise.reject(new Error("estimateCost not stubbed"))),
+    startMatrix: vi.fn(() => Promise.reject(new Error("startMatrix not stubbed"))),
+    getMatrix: vi.fn(() => Promise.reject(new Error("getMatrix not stubbed"))),
+    cancelMatrix: vi.fn(() => Promise.reject(new Error("cancelMatrix not stubbed"))),
+    listMatrices: vi.fn(() => Promise.resolve([])),
+    deleteMatrix: vi.fn(() => Promise.resolve()),
     deleteBenchmark: vi.fn(() => Promise.resolve()),
     exportBenchmark: vi.fn(() => Promise.resolve({ filename: "benchmark-x.json", mime: "application/json", content: "{}" })),
     listEvaluators: vi.fn(() => Promise.resolve([{ name: "contains", version: "1", limitations: "Lexical only." }])),

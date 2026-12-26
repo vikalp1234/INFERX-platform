@@ -11,6 +11,7 @@ from app.domain.inference.generation import (
     TokenizationResult,
 )
 from app.domain.inference.kv_cache import ModelArchitecture
+from app.domain.inference.precision import LoadedPrecision
 from app.domain.inference.streaming import StreamFinished, StreamItem, TokenDelta
 from app.domain.inference.timings import GenerationTimings
 from app.domain.models.model_spec import ModelSpec
@@ -39,7 +40,14 @@ class FakeModelExecution:
         fail_generate_after: int | None = None,
         generate_delay_s: float = 0.0,
         unload_gate: threading.Event | None = None,
+        checkpoint_dtype: str = "bfloat16",
+        diverge_after: int | None = None,
+        unsupported_precisions: tuple[str, ...] = (),
     ) -> None:
+        self.diverge_after = diverge_after  # generate() ids differ after this many calls
+        self.checkpoint_dtype = checkpoint_dtype  # what ``checkpoint`` resolves to
+        self.unsupported_precisions = unsupported_precisions  # load() refuses these
+        self.precision_loaded: LoadedPrecision | None = None
         self.unload_gate = unload_gate  # when set, unload() blocks until the event is set
         self.generate_delay_s = generate_delay_s  # sleep inside generate() (tests only)
         self.fail_generate_after = fail_generate_after  # generate() raises after this many ok calls
@@ -59,7 +67,7 @@ class FakeModelExecution:
         self.calls: list[str] = []
         self._loaded = False
 
-    def load(self, spec: ModelSpec) -> None:
+    def load(self, spec: ModelSpec, precision: str = "checkpoint") -> None:
         self.calls.append("load")
         self.load_entered.set()
         if self.load_gate is not None:
@@ -67,7 +75,16 @@ class FakeModelExecution:
         if self.fail_load or spec.model_id == MISSING_MODEL_ID:
             self._loaded = False
             raise ModelLoadError("model could not be loaded")
+        if precision in self.unsupported_precisions:
+            self._loaded = False
+            self.precision_loaded = None
+            raise ModelLoadError(f"precision {precision} is not supported")
+        resolved = self.checkpoint_dtype if precision == "checkpoint" else precision
+        self.precision_loaded = LoadedPrecision(precision, resolved)
         self._loaded = True
+
+    def loaded_precision(self) -> LoadedPrecision | None:
+        return self.precision_loaded if self._loaded else None
 
     def unload(self) -> None:
         self.calls.append("unload")
@@ -87,6 +104,7 @@ class FakeModelExecution:
             repetition_penalty=True,
             token_timings=True,
             kv_cache_estimate=True,
+            precisions=("checkpoint", "float32", "bfloat16", "float16", "int8_dynamic"),
         )
 
     def is_loaded(self) -> bool:
@@ -118,7 +136,14 @@ class FakeModelExecution:
             output_tokens=n,
             timings=GenerationTimings(0, stamps, (n + 1) * self.tick_ns),
             finish_reason=reason,
+            token_ids=self._ids(n),
         )
+
+    def _ids(self, n: int) -> tuple[int, ...]:
+        shift = (
+            100 if self.diverge_after is not None and self.generate_ok > self.diverge_after else 0
+        )
+        return tuple(i + shift for i in range(n))
 
     def generate(self, prompt: str, config: GenerationConfig) -> GenerationResult:
         self.calls.append("generate")

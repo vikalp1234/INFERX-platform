@@ -48,10 +48,12 @@ class ModelLifecycleService:
         load_timeout_s: float | None = None,
         unload_timeout_s: float | None = None,
         metrics: MetricsPort | None = None,
+        precision: str = "checkpoint",
     ) -> None:
         self._metrics: MetricsPort = metrics or NoopMetrics()
         self._execution = execution
         self._spec = spec
+        self._precision = precision
         self._load_timeout_s = load_timeout_s
         self._unload_timeout_s = unload_timeout_s
         self._attempt = 0
@@ -84,7 +86,7 @@ class ModelLifecycleService:
         started = time.monotonic()
         try:
             in_time = self._run_bounded(
-                lambda: self._execution.load(self._spec),
+                lambda: self._execution.load(self._spec, self._precision),
                 self._load_timeout_s,
                 lambda: self._undo_stale_load(attempt),
             )

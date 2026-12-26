@@ -14,6 +14,7 @@ from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 
 from app.application.dto.benchmark_task import BenchmarkTask
+from app.application.ports.outbound.benchmark_worker import OutputCallback
 from app.application.ports.outbound.environment_probe import EnvironmentProbePort
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.services.resource_sampler import ResourceSampler, SamplingWindow
@@ -24,7 +25,11 @@ from app.domain.benchmarks.benchmark import (
     BenchmarkObservation,
     BenchmarkRecord,
 )
-from app.domain.exceptions import InferenceFailedError, ModelNotLoadedError
+from app.domain.exceptions import (
+    InferenceFailedError,
+    InvalidBenchmarkConfigError,
+    ModelNotLoadedError,
+)
 from app.domain.inference.generation import GenerationResult
 from app.domain.models.model_spec import ModelSpec
 
@@ -63,6 +68,13 @@ class MeasureBenchmark:
         self._id_factory = id_factory
         self._sampler = sampler
 
+    def _require_precision(self, wanted: str | None) -> None:
+        if wanted is None:
+            return
+        loaded = self._execution.loaded_precision()
+        if loaded is None or loaded.requested != wanted:
+            raise InvalidBenchmarkConfigError("the engine is loaded in a different precision")
+
     def _sampling(self) -> AbstractContextManager[SamplingWindow | None]:
         return self._sampler.measure() if self._sampler is not None else nullcontext(None)
 
@@ -72,10 +84,14 @@ class MeasureBenchmark:
         cancel: threading.Event | None = None,
         on_progress: Callable[[int, int], None] | None = None,
         on_attempt: Callable[[int], None] | None = None,
+        on_output: OutputCallback | None = None,
     ) -> BenchmarkRecord:
         prompt, config = task.prompt, task.config
+        self._require_precision(task.precision)
         prompt_tokens = self._execution.tokenize(prompt).count
         observations: list[BenchmarkObservation] = []
+        first_ids: tuple[int, ...] | None = None
+        same_output = True
         window: SamplingWindow | None = None
         error_code: str | None = None
         cancelled = False
@@ -94,6 +110,10 @@ class MeasureBenchmark:
                             break
                         result = self._execution.generate(prompt, config)
                         observations.append(_observation(index, result))
+                        if first_ids is None:
+                            first_ids = result.token_ids
+                        elif result.token_ids != first_ids:
+                            same_output = False
                         if on_progress is not None:
                             on_progress(index + 1, task.measured_runs)
         except ModelNotLoadedError:
@@ -101,6 +121,14 @@ class MeasureBenchmark:
         except Exception as exc:
             error_code = getattr(exc, "code", "internal_error")
             logger.error("benchmark_failed", extra={"error_type": type(exc).__name__})
+        if (
+            task.capture_output
+            and on_output is not None
+            and first_ids is not None
+            and not cancelled
+            and error_code is None
+        ):
+            on_output(first_ids, same_output)
         sampling = self._sampler is not None and self._sampler.enabled
         tag = task.tag
         return BenchmarkRecord(

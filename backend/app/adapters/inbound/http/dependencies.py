@@ -10,6 +10,7 @@ from app.application.dto.evaluation_limits import EvaluationLimits
 from app.application.services.benchmark_jobs import BenchmarkJobs
 from app.application.services.evaluation_jobs import EvaluationJobs
 from app.application.services.experiment_runs import ExperimentRuns
+from app.application.services.precision_matrices import PrecisionMatrices
 from app.application.services.worker_broker import WorkerBroker
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.check_regression import CheckRegression
@@ -28,6 +29,7 @@ from app.application.use_cases.get_observability import GetObservability
 from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.manage_baselines import ManageBaselines
 from app.application.use_cases.model_control import ModelControl
+from app.application.use_cases.read_matrix import ReadMatrix
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.application.use_cases.run_history import RunHistory
 from app.application.use_cases.stream_generation import StreamGeneration
@@ -62,6 +64,8 @@ class ApiDependencies:
     manage_baselines: ManageBaselines
     check_regression: CheckRegression
     estimate_cost: EstimateCost
+    precision_matrices: PrecisionMatrices
+    read_matrix: ReadMatrix
     worker_broker: WorkerBroker | None = None
     worker_token: SecretStr | None = None
     model_spec: ModelSpec | None = None

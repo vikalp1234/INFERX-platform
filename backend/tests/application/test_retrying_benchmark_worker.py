@@ -39,7 +39,7 @@ class Scripted:
         self.real = MeasureBenchmark(FakeModelExecution(), FakeEnvironmentProbe(), SPEC)
         self.real._execution.load(SPEC)
 
-    def run(self, task, cancel=None, on_progress=None, on_attempt=None):
+    def run(self, task, cancel=None, on_progress=None, on_attempt=None, on_output=None):
         self.calls += 1
         step = self.steps.pop(0)
         if step == "partial":  # report progress, then die: samples must not carry over

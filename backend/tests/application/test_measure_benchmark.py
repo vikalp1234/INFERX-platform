@@ -58,7 +58,7 @@ class StubMeasurer:
         self.gate_running_inside = None
         self.tasks = []
 
-    def run(self, task, cancel=None, on_progress=None, on_attempt=None):
+    def run(self, task, cancel=None, on_progress=None, on_attempt=None, on_output=None):
         self.gate_running_inside = self.gate.running
         self.tasks.append(task)
         return self.record

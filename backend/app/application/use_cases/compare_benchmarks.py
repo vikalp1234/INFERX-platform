@@ -31,6 +31,17 @@ class BenchmarkComparison:
     warnings: tuple[str, ...]
 
 
+def _precision_differs(a: BenchmarkRecord, b: BenchmarkRecord) -> bool:
+    first, second = a.environment.get("precision"), b.environment.get("precision")
+    if first is None or second is None:
+        # A record from before precision was recorded was measured in the checkpoint dtype.
+        return (first or "checkpoint") != (second or "checkpoint")
+    return (first, a.environment.get("resolved_dtype")) != (
+        second,
+        b.environment.get("resolved_dtype"),
+    )
+
+
 def comparison_warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ...]:
     """Fixed-text comparability warnings for two records (shared with the regression check)."""
     found: list[str] = []
@@ -46,6 +57,7 @@ def comparison_warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ..
             and a.environment["engine"] != b.environment["engine"],
             "engine differs between the two benchmarks",
         ),
+        (_precision_differs(a, b), "precision differs between the two benchmarks"),
         (a.measured_runs != b.measured_runs, "requested measured run counts differ"),
         (a.status == "failed", "benchmark A failed part-way; its observations are incomplete"),
         (b.status == "failed", "benchmark B failed part-way; its observations are incomplete"),

@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isMatrixActive, type MatrixInput, type MatrixResult } from "../domain/matrix";
 import type { Baseline, CostResult, RegressionResult } from "../domain/regression";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../domain/api-error";
@@ -186,5 +187,67 @@ export function useCostEstimate() {
   const api = useApi();
   return useMutation<CostResult, Error, { benchmarkId: string; hourlyPrice: number; currency: string }>({
     mutationFn: ({ benchmarkId, hourlyPrice, currency }) => api.estimateCost(benchmarkId, hourlyPrice, currency),
+  });
+}
+
+const MATRICES_KEY = "matrices";
+
+export function useStartMatrix() {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation<MatrixResult, Error, MatrixInput>({
+    mutationFn: (input) => api.startMatrix(input),
+    onSuccess: () => client.invalidateQueries({ queryKey: [MATRICES_KEY] }),
+  });
+}
+
+/** Stored matrices, newest first, so one survives a reload or a visit to another page. */
+export function useMatrixList() {
+  const api = useApi();
+  return useQuery<MatrixResult[]>({
+    queryKey: [MATRICES_KEY, api.mode],
+    queryFn: () => api.listMatrices(),
+    retry: false,
+  });
+}
+
+/** One matrix, refreshed while it is queued or running. */
+export function useMatrix(matrixId: string | null) {
+  const api = useApi();
+  const client = useQueryClient();
+  const query = useQuery<MatrixResult>({
+    queryKey: ["matrix", api.mode, matrixId],
+    queryFn: () => api.getMatrix(matrixId as string),
+    enabled: matrixId !== null,
+    retry: false,
+    refetchInterval: (q) => (isMatrixActive(q.state.data) ? POLL_MS : false),
+    refetchIntervalInBackground: false,
+  });
+  // Each finished variant is a new benchmark record: the history and the list are then stale.
+  const status = query.data?.status;
+  const finished = query.data?.variants.filter((v) => v.status === "completed").length ?? 0;
+  useEffect(() => {
+    if (status === undefined) return;
+    void client.invalidateQueries({ queryKey: [LIST_KEY] });
+    void client.invalidateQueries({ queryKey: [MATRICES_KEY] });
+  }, [client, status, finished]);
+  return query;
+}
+
+export function useCancelMatrix() {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation<MatrixResult, Error, string>({
+    mutationFn: (matrixId) => api.cancelMatrix(matrixId),
+    onSuccess: (matrix) => client.setQueryData(["matrix", api.mode, matrix.matrixId], matrix),
+  });
+}
+
+export function useDeleteMatrix() {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: (matrixId) => api.deleteMatrix(matrixId),
+    onSettled: () => client.invalidateQueries({ queryKey: [MATRICES_KEY] }),
   });
 }

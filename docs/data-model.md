@@ -126,3 +126,7 @@ Stored timings are adapter-observed (`measured`) with the v0.2.0 boundaries (see
 ## Benchmark baselines (v3.2.0)
 
 One table, `benchmark_baselines` (migration 0008): `name` (PK, up to 64 characters), `benchmark_id` and `created_at`. A name pointing at a benchmark record; no column can hold prompt or generated text (a test pins the column list). There is no foreign key: a baseline whose record has been deleted is removed the next time baselines are read. At most 100 rows.
+
+## Precision matrices (v3.2.1)
+
+One table, `benchmark_matrices` (migration 0009): `matrix_id` (PK), `status`, `created_at`, `finished_at`, `error_code`, `prompt_sha256`, `prompt_chars`, `config` (JSON: max new tokens, run counts, label) and `variants` (JSON: per variant its precision, status, resolved dtype, benchmark record id, error code, agreement numbers and whether its runs were identical). No column can hold prompt text, generated text or output token ids (a test pins the column list and a privacy test scans every row). Each variant's benchmark record is stored as usual in `benchmark_runs`. At most 50 matrices are kept; a new one is refused (409) when the table is full, until one is deleted (`DELETE /v1/benchmarks/matrix/{id}`, which leaves the benchmark records). Benchmark `environment` gains `precision` and `resolved_dtype` from v3.2.1 (older records lack them).

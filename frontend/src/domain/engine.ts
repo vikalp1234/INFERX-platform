@@ -6,6 +6,8 @@ export interface EngineInfo {
   name: string;
   version: string;
   capabilities: Record<CapabilityName, boolean>;
+  /** Load precisions the engine reports (empty when it reports none). */
+  precisions: string[];
 }
 
 export interface SamplingControls {

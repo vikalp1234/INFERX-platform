@@ -19,6 +19,7 @@ restored afterwards; unseeded requests never touch the RNG.
 
 import gc
 import importlib.metadata
+import importlib.util
 import queue
 import threading
 import time
@@ -40,6 +41,7 @@ from app.domain.inference.generation import (
     TokenizationResult,
 )
 from app.domain.inference.kv_cache import ModelArchitecture
+from app.domain.inference.precision import PRECISIONS, LoadedPrecision
 from app.domain.inference.streaming import StreamFinished, StreamItem, TokenDelta
 from app.domain.inference.timings import GenerationTimings
 from app.domain.models.model_spec import ModelSpec
@@ -58,6 +60,7 @@ class TransformersInferenceAdapter:
         self._model: Any = None
         self._tokenizer: Any = None
         self._torch: Any = None
+        self._precision: LoadedPrecision | None = None
 
     def capabilities(self) -> EngineCapabilities:
         return EngineCapabilities(
@@ -71,13 +74,31 @@ class TransformersInferenceAdapter:
             repetition_penalty=True,
             token_timings=True,
             kv_cache_estimate=True,
+            quantization=True,
+            precisions=self._precisions(),
         )
+
+    def _precisions(self) -> tuple[str, ...]:
+        if importlib.util.find_spec("torch") is None:
+            return ()
+        if self._device != "cpu":
+            return tuple(p for p in PRECISIONS if p != "int8_dynamic")
+        return PRECISIONS
 
     def is_loaded(self) -> bool:
         return self._model is not None and self._tokenizer is not None
 
-    def load(self, spec: ModelSpec) -> None:
+    def loaded_precision(self) -> LoadedPrecision | None:
+        return self._precision if self.is_loaded() else None
+
+    def load(self, spec: ModelSpec, precision: str = "checkpoint") -> None:
         with self._lock:
+            if precision not in PRECISIONS:
+                self._reset()
+                raise ModelLoadError(f"precision {precision} is not supported")
+            if precision == "int8_dynamic" and self._device != "cpu":
+                self._reset()
+                raise ModelLoadError("precision int8_dynamic is supported on cpu only")
             try:
                 import torch
                 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -90,16 +111,52 @@ class TransformersInferenceAdapter:
                     spec.model_id, revision=spec.revision, trust_remote_code=False
                 )
                 model = AutoModelForCausalLM.from_pretrained(
-                    spec.model_id, revision=spec.revision, trust_remote_code=False
+                    spec.model_id,
+                    revision=spec.revision,
+                    trust_remote_code=False,
+                    **self._dtype_kwargs(torch, precision),
                 )
+                resolved = self._resolved_name(model, precision)
+                if precision == "int8_dynamic":
+                    model, resolved = self._quantize(torch, model)
                 model.to(self._device)
                 model.eval()
+            except ModelLoadError:
+                self._reset()
+                raise
             except Exception as exc:
                 self._reset()
                 raise ModelLoadError(f"model could not be loaded ({type(exc).__name__})") from exc
             self._torch = torch
             self._tokenizer = tokenizer
             self._model = model
+            self._precision = LoadedPrecision(precision, resolved)
+
+    @staticmethod
+    def _dtype_kwargs(torch: Any, precision: str) -> dict[str, Any]:
+        if precision == "checkpoint":
+            return {}
+        # int8_dynamic starts from float32 weights, then quantizes the Linear layers.
+        name = "float32" if precision == "int8_dynamic" else precision
+        return {"dtype": getattr(torch, name)}
+
+    @staticmethod
+    def _resolved_name(model: Any, precision: str) -> str:
+        return str(model.dtype).removeprefix("torch.")
+
+    @staticmethod
+    def _quantize(torch: Any, model: Any) -> tuple[Any, str]:
+        engines = [e for e in torch.backends.quantized.supported_engines if e != "none"]
+        if not engines:
+            raise ModelLoadError("precision int8_dynamic needs a quantization engine; none found")
+        # torch's own default first, then the native x86 backends, then the mobile one.
+        preferred = (torch.backends.quantized.engine, "x86", "fbgemm", "onednn", "qnnpack")
+        engine = next((e for e in preferred if e in engines), engines[0])
+        torch.backends.quantized.engine = engine
+        quantized = torch.ao.quantization.quantize_dynamic(
+            model, {torch.nn.Linear}, dtype=torch.qint8
+        )
+        return quantized, f"int8 dynamic (Linear layers), {engine}"
 
     def unload(self) -> None:
         with self._lock:
@@ -209,6 +266,7 @@ class TransformersInferenceAdapter:
             output_tokens=len(run.new_ids),
             timings=timings,
             finish_reason=self._finish_reason(run.new_ids, config, cancelled),
+            token_ids=tuple(run.new_ids),
         )
 
     def _finish_reason(
@@ -311,6 +369,7 @@ class TransformersInferenceAdapter:
         self._model = None
         self._tokenizer = None
         self._torch = None
+        self._precision = None
         gc.collect()
 
 

@@ -621,3 +621,12 @@ describe("Regression check and cost estimate on the page", () => {
     expect(screen.getByRole("button", { name: "Save this record as baseline" })).toBeDisabled();
   });
 });
+
+describe("BenchmarkPage precision matrix", () => {
+  it("shows the precision matrix section, disabled with a reason in demo mode", async () => {
+    renderApp(new DemoInferxApi(), "/benchmarks");
+    expect(await screen.findByRole("heading", { name: "Precision matrix" })).toBeInTheDocument();
+    expect(screen.getByText("Precision matrices are unavailable in demo mode.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run matrix" })).toBeDisabled();
+  });
+});

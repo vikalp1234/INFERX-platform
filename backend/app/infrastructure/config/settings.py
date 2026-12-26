@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     model_id: str = "HuggingFaceTB/SmolLM2-360M-Instruct"
     model_revision: str = "a10cc1512eabd3dde888204e902eca88bddb4951"
+    model_precision: Literal["checkpoint", "float32", "bfloat16", "float16", "int8_dynamic"] = (
+        "checkpoint"
+    )
     max_prompt_chars: int = Field(default=4000, ge=1)
     max_new_tokens: int = Field(default=256, ge=1)
     engine: str = "transformers"

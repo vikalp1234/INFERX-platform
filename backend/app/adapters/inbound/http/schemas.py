@@ -61,6 +61,7 @@ class EngineResponse(BaseModel):
     name: str
     version: str
     capabilities: dict[str, bool]
+    precisions: list[str] = []
 
 
 class ModelStatusResponse(BaseModel):
@@ -114,6 +115,57 @@ class BenchmarkRequest(GenerateRequest):
     warmup_runs: int = 1
     measured_runs: int = 5
     label: str | None = None
+
+
+class MatrixRequest(_Request):
+    """Greedy decoding only: any sampling field is rejected as unknown."""
+
+    prompt: str
+    max_new_tokens: int = 64
+    warmup_runs: int = 1
+    measured_runs: int = 5
+    label: str | None = None
+    precisions: list[str]
+
+    def to_config(self) -> GenerationConfig:
+        return GenerationConfig(max_new_tokens=self.max_new_tokens)
+
+
+class AgreementResponse(BaseModel):
+    exact_match: bool
+    common_prefix_tokens: int
+    output_tokens: int
+    reference_tokens: int
+    position_agreement: float
+
+
+class MatrixVariantResponse(BaseModel):
+    precision: str
+    status: str
+    resolved_dtype: str | None
+    benchmark_id: str | None
+    error_code: str | None
+    agreement: AgreementResponse | None
+    deterministic: bool | None
+    speed: list["MetricJudgementResponse"] | None
+    medians: dict[str, float | None] | None
+    lengths_differ: bool | None
+
+
+class MatrixResponse(BaseModel):
+    matrix_id: str
+    status: str
+    created_at: datetime
+    finished_at: datetime | None
+    error_code: str | None
+    prompt_sha256: str
+    prompt_chars: int
+    config: dict[str, Any]
+    variants: list[MatrixVariantResponse]
+
+
+class MatrixListResponse(BaseModel):
+    items: list[MatrixResponse]
 
 
 class JobResponse(BaseModel):

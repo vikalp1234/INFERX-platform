@@ -24,7 +24,9 @@ def error_code(exc: BaseException) -> str:
     return str(getattr(exc, "code", "internal_error"))
 
 
-def serve(conn: Connection, factory: Callable[[], BenchmarkWorkerPort], heartbeat_s: float) -> None:
+def serve(
+    conn: Connection, factory: Callable[[BenchmarkTask], BenchmarkWorkerPort], heartbeat_s: float
+) -> None:
     send_lock = threading.Lock()
 
     def send(message: tuple[object, ...]) -> None:
@@ -59,9 +61,13 @@ def serve(conn: Connection, factory: Callable[[], BenchmarkWorkerPort], heartbea
     threading.Thread(target=listen, daemon=True).start()
     task_ready.wait()
     try:
-        measurer = factory()
+        measurer = factory(holder[0])
         record = measurer.run(
-            holder[0], cancel, lambda done, total: send(("progress", done, total))
+            holder[0],
+            cancel,
+            lambda done, total: send(("progress", done, total)),
+            None,
+            lambda ids, same: send(("output", ids, same)),
         )
         try:
             send(("result", record))

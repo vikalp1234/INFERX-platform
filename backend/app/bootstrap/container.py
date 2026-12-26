@@ -20,6 +20,9 @@ from app.adapters.outbound.persistence.sqlalchemy_evaluation_repository import (
 from app.adapters.outbound.persistence.sqlalchemy_experiment_repository import (
     SqlAlchemyExperimentRepository,
 )
+from app.adapters.outbound.persistence.sqlalchemy_matrix_repository import (
+    SqlAlchemyMatrixRepository,
+)
 from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
 from app.adapters.outbound.worker.subprocess_worker import SubprocessBenchmarkWorker
 from app.application.ports.outbound.baseline_repository import BaselineRepository
@@ -28,6 +31,7 @@ from app.application.ports.outbound.benchmark_repository import BenchmarkReposit
 from app.application.ports.outbound.benchmark_worker import BenchmarkWorkerPort
 from app.application.ports.outbound.evaluation_repository import EvaluationRepository
 from app.application.ports.outbound.experiment_repository import ExperimentRepository
+from app.application.ports.outbound.matrix_repository import MatrixRepository
 from app.application.ports.outbound.metrics import MetricsPort
 from app.application.ports.outbound.model_execution import ModelExecutionPort
 from app.application.ports.outbound.resource_probe import ResourceProbePort
@@ -38,6 +42,8 @@ from app.application.services.evaluation_jobs import EvaluationJobs
 from app.application.services.exclusive_job_slot import ExclusiveJobSlot
 from app.application.services.experiment_runs import ExperimentRuns
 from app.application.services.model_lifecycle import ModelLifecycleService
+from app.application.services.precision_matrices import PrecisionMatrices
+from app.application.services.precision_probe import PrecisionAwareProbe
 from app.application.services.remote_benchmark_worker import RemoteBenchmarkWorker
 from app.application.services.request_gate import RequestGate
 from app.application.services.resource_sampler import ResourceSampler
@@ -62,6 +68,7 @@ from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.load_model import LoadModel
 from app.application.use_cases.manage_baselines import ManageBaselines
 from app.application.use_cases.model_control import ModelControl
+from app.application.use_cases.read_matrix import ReadMatrix
 from app.application.use_cases.run_benchmark import RunBenchmark
 from app.application.use_cases.run_evaluation import RunEvaluation
 from app.application.use_cases.run_history import RunHistory
@@ -117,6 +124,8 @@ class Container:
     manage_baselines: ManageBaselines
     check_regression: CheckRegression
     estimate_cost: EstimateCost
+    precision_matrices: PrecisionMatrices
+    read_matrix: ReadMatrix
     worker_broker: WorkerBroker | None = None
     dispose: Callable[[], None] = _noop
 
@@ -125,6 +134,7 @@ class Container:
         gate to drain, unload the model if idle and dispose the engine. Never raises."""
         logger.info("shutdown_started")
         self.benchmark_jobs.cancel_all()
+        self.precision_matrices.cancel_all()
         self.experiment_runs.cancel_all()
         self.evaluation_jobs.cancel_all()
         self.stream_generation.cancel_all()
@@ -133,6 +143,7 @@ class Container:
             self.gate.running > 0
             or self.gate.waiting > 0
             or not self.benchmark_jobs.wait_idle(0)
+            or not self.precision_matrices.wait_idle(0)
             or not self.experiment_runs.wait_idle(0)
             or not self.evaluation_jobs.wait_idle(0)
         ):
@@ -173,6 +184,7 @@ def build_container(
     evaluation_repository: EvaluationRepository | None = None,
     benchmark_job_repository: BenchmarkJobRepository | None = None,
     baseline_repository: BaselineRepository | None = None,
+    matrix_repository: MatrixRepository | None = None,
     benchmark_worker: BenchmarkWorkerPort | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
@@ -214,6 +226,7 @@ def build_container(
         or evaluation_repository is None
         or benchmark_job_repository is None
         or baseline_repository is None
+        or matrix_repository is None
     ):
         engine = build_engine(settings.database_url)
         dispose = engine.dispose
@@ -226,11 +239,14 @@ def build_container(
             sessions
         )
         baseline_repository = baseline_repository or SqlAlchemyBaselineRepository(sessions)
+        matrix_repository = matrix_repository or SqlAlchemyMatrixRepository(sessions)
     manage_baselines = ManageBaselines(benchmark_repository, baseline_repository)
     registry = InMemoryMetrics(settings.event_buffer_size)
     recorder = RunRecorder(
         run_repository,
-        SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version),
+        PrecisionAwareProbe(
+            SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version), execution
+        ),
         settings.to_model_spec(),
         metrics=registry,
     )
@@ -243,8 +259,11 @@ def build_container(
         load_timeout_s=settings.model_load_timeout_s,
         unload_timeout_s=settings.model_unload_timeout_s,
         metrics=registry,
+        precision=settings.model_precision,
     )
-    probe = SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version)
+    probe = PrecisionAwareProbe(
+        SystemEnvironmentProbe(settings.device, caps.engine, caps.engine_version), execution
+    )
     resource_probe = resource_probe or PsutilResourceProbe()
     run_benchmark = RunBenchmark(
         execution,
@@ -275,6 +294,15 @@ def build_container(
             ),
         )
     slot = ExclusiveJobSlot()
+    # A matrix measures each variant in its own worker process; a remote worker's precision is
+    # fixed when it is started, so remote mode (and inline mode) cannot run one.
+    precision_matrices = PrecisionMatrices(
+        job_runner,
+        matrix_repository,
+        slot,
+        enabled=benchmark_worker is not None and settings.benchmark_execution != "remote",
+        metrics=registry,
+    )
     run_evaluation = RunEvaluation(
         execution,
         limits,
@@ -345,6 +373,8 @@ def build_container(
         manage_baselines=manage_baselines,
         check_regression=CheckRegression(benchmark_repository, manage_baselines),
         estimate_cost=EstimateCost(benchmark_repository),
+        precision_matrices=precision_matrices,
+        read_matrix=ReadMatrix(matrix_repository, benchmark_repository),
         dispose=dispose,
         worker_broker=worker_broker,
     )
