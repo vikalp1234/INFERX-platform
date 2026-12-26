@@ -1,10 +1,11 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useCancelMatrix, useDeleteMatrix, useMatrix, useMatrixList, useStartMatrix } from "../../application/benchmark-queries";
 import { useModelStatus } from "../../application/queries";
 import { isMatrixActive, type MatrixResult, type MatrixVariant } from "../../domain/matrix";
 import { agreementText, MATRIX_CAPTION, validateMatrixInput } from "../../domain/matrix-format";
 import { formatNumber, formatPercent, verdictText } from "../../domain/regression-format";
 import type { BenchmarkMetricKey } from "../../domain/benchmark";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { ErrorAlert, toFailure } from "./ErrorAlert";
 
 const REFERENCE = "float32";
@@ -98,6 +99,9 @@ export function MatrixPanel({ disabledReason }: { disabledReason: string | null 
   const [measuredRuns, setMeasuredRuns] = useState("5");
   const [warmupRuns, setWarmupRuns] = useState("1");
   const [chosen, setChosen] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const stored = list.data ?? [];
   // After a reload or a visit elsewhere, pick up the matrix that is still running.
   const running = stored.find(isMatrixActive);
@@ -109,11 +113,24 @@ export function MatrixPanel({ disabledReason }: { disabledReason: string | null 
   const problem = validateMatrixInput(input);
   const matrix: MatrixResult | null = matrixId === null ? null : query.data ?? (start.data?.matrixId === matrixId ? start.data : null);
   const active = isMatrixActive(matrix);
+  // A matrix running while another one is on screen: it still blocks a new run.
+  const elsewhere = running && running.matrixId !== matrixId ? running : null;
+  const confirmDelete = () => {
+    setConfirming(false);
+    if (!matrix) return;
+    remove.mutate(matrix.matrixId, {
+      onSuccess: () => {
+        setMatrixId(null);
+        start.reset();
+        headingRef.current?.focus(); // the Delete button is gone
+      },
+    });
+  };
   const toggle = (name: string) => setChosen((c) => (c.includes(name) ? c.filter((n) => n !== name) : [...c, name]));
 
   return (
     <section aria-labelledby={`${id}-h`} className="grid grid-cols-1 gap-3">
-      <h2 id={`${id}-h`} className="text-xl font-semibold">
+      <h2 id={`${id}-h`} ref={headingRef} tabIndex={-1} className="text-xl font-semibold">
         Precision matrix
       </h2>
       {disabledReason ? <p role="status">{disabledReason}</p> : null}
@@ -146,7 +163,7 @@ export function MatrixPanel({ disabledReason }: { disabledReason: string | null 
         </label>
         <button
           type="button"
-          disabled={disabled || problem !== null || start.isPending || active}
+          disabled={disabled || problem !== null || start.isPending || active || elsewhere !== null}
           onClick={() => start.mutate(input, { onSuccess: (m) => setMatrixId(m.matrixId) })}
           className="rounded border px-3 py-1"
         >
@@ -155,6 +172,11 @@ export function MatrixPanel({ disabledReason }: { disabledReason: string | null 
         {active && matrix ? (
           <button type="button" disabled={cancel.isPending} onClick={() => cancel.mutate(matrix.matrixId)} className="rounded border px-3 py-1">
             Cancel matrix
+          </button>
+        ) : null}
+        {elsewhere ? (
+          <button type="button" onClick={() => setMatrixId(elsewhere.matrixId)} className="rounded border px-3 py-1">
+            Show running matrix
           </button>
         ) : null}
       </div>
@@ -172,12 +194,17 @@ export function MatrixPanel({ disabledReason }: { disabledReason: string | null 
               ))}
             </select>
           </label>
-          {matrix && !active ? (
-            <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(matrix.matrixId, { onSuccess: () => setMatrixId(null) })} className="rounded border px-3 py-1">
-              Delete matrix
-            </button>
-          ) : null}
         </div>
+      ) : null}
+      {matrix && !active ? (
+        <div>
+          <button ref={deleteRef} type="button" disabled={remove.isPending} onClick={() => setConfirming(true)} className="rounded border px-3 py-1">
+            Delete matrix
+          </button>
+        </div>
+      ) : null}
+      {confirming ? (
+        <ConfirmDialog title="Delete this matrix?" description="Its agreement numbers cannot be recomputed. The benchmark records of its variants are kept." confirmLabel="Delete" onConfirm={confirmDelete} onCancel={() => setConfirming(false)} returnFocusTo={deleteRef} />
       ) : null}
       {remove.isError ? <ErrorAlert failure={toFailure(remove.error)} /> : null}
       {list.isError ? <ErrorAlert failure={toFailure(list.error)} /> : null}

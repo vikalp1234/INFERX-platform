@@ -197,7 +197,10 @@ export function useStartMatrix() {
   const client = useQueryClient();
   return useMutation<MatrixResult, Error, MatrixInput>({
     mutationFn: (input) => api.startMatrix(input),
-    onSuccess: () => client.invalidateQueries({ queryKey: [MATRICES_KEY] }),
+    // Not returned: the new matrix is shown at once, not after the list has refreshed.
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: [MATRICES_KEY] });
+    },
   });
 }
 
@@ -208,6 +211,8 @@ export function useMatrixList() {
     queryKey: [MATRICES_KEY, api.mode],
     queryFn: () => api.listMatrices(),
     retry: false,
+    refetchInterval: (q) => (q.state.data?.some(isMatrixActive) ? POLL_MS : false),
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -247,7 +252,21 @@ export function useDeleteMatrix() {
   const api = useApi();
   const client = useQueryClient();
   return useMutation<void, Error, string>({
-    mutationFn: (matrixId) => api.deleteMatrix(matrixId),
-    onSettled: () => client.invalidateQueries({ queryKey: [MATRICES_KEY] }),
+    mutationFn: async (matrixId) => {
+      try {
+        await api.deleteMatrix(matrixId);
+      } catch (error) {
+        // Already gone is what was asked for.
+        if (!(error instanceof ApiError && error.code === "matrix_not_found")) throw error;
+      }
+    },
+    onSuccess: (_, matrixId) => {
+      // Forget it here too: a list that fails to refresh must not bring it back.
+      client.setQueryData<MatrixResult[]>([MATRICES_KEY, api.mode], (all) => all?.filter((m) => m.matrixId !== matrixId));
+      client.removeQueries({ queryKey: ["matrix", api.mode, matrixId] });
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: [MATRICES_KEY] });
+    },
   });
 }
