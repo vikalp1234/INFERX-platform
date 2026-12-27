@@ -1,5 +1,6 @@
 """Precision handling of the Transformers adapter, with torch and transformers replaced by fakes."""
 
+import importlib.util
 import sys
 import types
 
@@ -122,15 +123,32 @@ def test_unloaded_adapter_has_no_loaded_precision_and_unload_clears_it(monkeypat
     assert adapter.loaded_precision() is None
 
 
-def test_capabilities_list_every_precision_and_quantization():
+def _torch_installed(monkeypatch, installed=True):
+    """``capabilities`` asks whether torch is installed; answer without needing it (CI has none)."""
+    real = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *a, **k: (object() if installed else None) if name == "torch" else real(name),
+    )
+
+
+def test_without_torch_no_precision_is_listed(monkeypatch):
+    _torch_installed(monkeypatch, False)
+    assert TransformersInferenceAdapter().capabilities().precisions == ()
+
+
+def test_capabilities_list_every_precision_and_quantization(monkeypatch):
+    _torch_installed(monkeypatch)
     caps = TransformersInferenceAdapter().capabilities()
     assert caps.quantization is True
     assert set(caps.precisions) <= set(PRECISIONS) and "float32" in caps.precisions
 
 
-def test_int8_is_not_advertised_on_a_device_where_it_cannot_load():
+def test_int8_is_not_advertised_on_a_device_where_it_cannot_load(monkeypatch):
+    _torch_installed(monkeypatch)
     precisions = TransformersInferenceAdapter(device="cuda").capabilities().precisions
-    assert "int8_dynamic" not in precisions
+    assert "float32" in precisions and "int8_dynamic" not in precisions
 
 
 @pytest.mark.parametrize(
