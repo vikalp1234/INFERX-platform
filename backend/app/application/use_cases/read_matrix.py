@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from app.application.dto.matrix import ACTIVE_MATRIX_STATUSES, MatrixRecord, settled
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.ports.outbound.matrix_repository import MatrixRepository
-from app.domain.benchmarks.benchmark import BenchmarkRecord
+from app.domain.benchmarks.benchmark import BenchmarkRecord, same_output_length
 from app.domain.benchmarks.regression import METRICS, MetricJudgement, judge_metric
 from app.domain.exceptions import MatrixNotFoundError
 
@@ -32,11 +32,6 @@ class MatrixReport:
 def _median(record: BenchmarkRecord, metric: str) -> float | None:
     values = [v for o in record.observations if (v := getattr(o, metric)) is not None]
     return statistics.median(values) if values else None
-
-
-def _same_length(a: BenchmarkRecord, b: BenchmarkRecord) -> bool:
-    lengths = {o.output_tokens for o in a.observations}
-    return len(lengths) == 1 and lengths == {o.output_tokens for o in b.observations}
 
 
 class ReadMatrix:
@@ -65,7 +60,9 @@ class ReadMatrix:
             for precision, candidate in measured.items():
                 if candidate is reference:
                     continue
-                differ[precision] = not _same_length(reference, candidate)
+                differ[precision] = not same_output_length(
+                    reference.observations, candidate.observations
+                )
                 if record.status in ACTIVE_MATRIX_STATUSES:
                     continue
                 speed[precision] = tuple(

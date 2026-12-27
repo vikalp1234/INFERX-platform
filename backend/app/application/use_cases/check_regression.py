@@ -3,7 +3,8 @@
 Only records that measured the same thing are judged: model, revision, prompt identity,
 generation config and prompt token count must match and both records must have completed.
 Differences in machine or software are returned as warnings (comparing across a software change
-is a legitimate use). The verdicts come from ``judge_metric``; nothing is stored.
+is a legitimate use). Total time is left out when the outputs differ in length. The verdicts come
+from ``judge_metric``; nothing is stored.
 """
 
 import math
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
 from app.application.use_cases.compare_benchmarks import comparison_warnings
 from app.application.use_cases.manage_baselines import ManageBaselines
-from app.domain.benchmarks.benchmark import BenchmarkRecord
+from app.domain.benchmarks.benchmark import BenchmarkRecord, same_output_length
 from app.domain.benchmarks.regression import (
     CONFIDENCE,
     METHOD,
@@ -77,6 +78,8 @@ class CheckRegression:
             raise BenchmarkNotFoundError("benchmark not found")
         reasons = _reasons(base, cand)
         metrics: tuple[MetricJudgement, ...] = ()
+        # A run that stops early is not faster: no total-time verdict across output lengths.
+        same_length = same_output_length(base.observations, cand.observations)
         if not reasons:
             metrics = tuple(
                 judge_metric(
@@ -86,6 +89,7 @@ class CheckRegression:
                     tolerance_percent,
                 )
                 for name in METRICS
+                if same_length or name != "total_ms"
             )
         return RegressionResult(
             baseline_name,
