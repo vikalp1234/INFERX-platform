@@ -84,6 +84,14 @@ describe("access key panel", () => {
     expect(screen.getByLabelText("Access key")).toBeInTheDocument();
   });
 
+  it("does not call a server that refused the key unreachable", async () => {
+    renderLive();
+    await submit("wrong-key");
+    await screen.findByText("That key was not accepted.");
+    await screen.findByText("Model status is unavailable.");
+    expect(screen.queryByText(/Backend unreachable/)).not.toBeInTheDocument();
+  });
+
   it("has no axe violations", async () => {
     const { container } = renderLive();
     await field();
