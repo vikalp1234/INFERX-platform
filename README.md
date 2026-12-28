@@ -4,7 +4,7 @@
 
 INFERX is an open-source engineering platform to understand, inspect, measure, compare and optimize LLM inference and model serving. It is not just a chatbot.
 
-> **Status: v3.2.0 release candidate (v2.3.1 is tagged; v3.2.0 is tagged only after the owner approves; there are no v2.3.2 or v3.0.x tags, and the v2.3.2 worker ships in v3.2.0).** A learning and measurement platform for local or trusted use: **no authentication, not production-ready** (that is v4.0.0). Only the items marked IMPLEMENTED below exist; everything else is a roadmap target.
+> **Status: v3.2.1, the closing release of this stage (tagged only after the owner approves; there are no v2.3.2 or v3.0.x tags).** A learning and measurement platform for local or trusted use: **no authentication, not production-ready** (that is v4.0.0). Do not expose it on a public network. Only the items marked IMPLEMENTED below exist; development stops here for now, and the rest of the roadmap is deferred (see [What is deferred](#what-is-deferred)).
 
 ## Roadmap status
 
@@ -35,6 +35,20 @@ INFERX is an open-source engineering platform to understand, inspect, measure, c
 | Multi-engine adapters | v3.0 | PLANNED |
 | RBAC and tenant isolation | v3.3 / v4.0 | PLANNED |
 | Production operations | v4.0 | PLANNED |
+
+## Ownership
+
+Vikalp Chaurasia is the named owner: responsible for monitoring, incidents, upgrades and support. This names a person; it does not by itself meet the other v4.0.0 release gates.
+
+## What is deferred
+
+Not built, and not promised by this release:
+
+- Prefix caching and speculative decoding (v3.2.2), batching experiments, GPU quantization.
+- A second inference engine, such as vLLM, which needs a GPU (v3.0.0).
+- Plugins and community extensions (v3.1).
+- Login, roles, tenant isolation and quotas (v3.3 / v4.0).
+- The other v4.0.0 release gates: security review, load and soak tests, backup and restore drills, and deployment.
 
 Status changes only when code, tests or recorded evidence exist.
 

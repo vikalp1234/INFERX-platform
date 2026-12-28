@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-28
+
+Precision variants, the CPU precision matrix and a fix to the regression check. The closing release of this stage: v3.2.2 and later roadmap items are deferred. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Evidence: [docs/v3.2.1-verification.md](docs/v3.2.1-verification.md).
+
 ### Fixed
 - **Total time across different output lengths.** The regression check could call a run that stopped early "faster". It now gives no `total_ms` verdict unless every run of both records produced the same number of tokens, and both it and `GET /v1/benchmarks/compare` warn when the counts differ. Affects v3.2.0.
 
