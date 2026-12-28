@@ -2,9 +2,13 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import partial
 
 from app.adapters.outbound.inference.transformers_adapter import TransformersInferenceAdapter
+from app.adapters.outbound.persistence.sqlalchemy_api_key_repository import (
+    SqlAlchemyApiKeyRepository,
+)
 from app.adapters.outbound.persistence.sqlalchemy_baseline_repository import (
     SqlAlchemyBaselineRepository,
 )
@@ -25,6 +29,7 @@ from app.adapters.outbound.persistence.sqlalchemy_matrix_repository import (
 )
 from app.adapters.outbound.persistence.sqlalchemy_run_repository import SqlAlchemyRunRepository
 from app.adapters.outbound.worker.subprocess_worker import SubprocessBenchmarkWorker
+from app.application.ports.outbound.api_key_repository import ApiKeyRepository
 from app.application.ports.outbound.baseline_repository import BaselineRepository
 from app.application.ports.outbound.benchmark_job_repository import BenchmarkJobRepository
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
@@ -50,6 +55,7 @@ from app.application.services.resource_sampler import ResourceSampler
 from app.application.services.retrying_benchmark_worker import RetryingBenchmarkWorker
 from app.application.services.run_recorder import RunRecorder
 from app.application.services.worker_broker import BrokerConfig, WorkerBroker
+from app.application.use_cases.authenticate_api_key import AuthenticateApiKey
 from app.application.use_cases.benchmark_history import BenchmarkHistory
 from app.application.use_cases.check_regression import CheckRegression
 from app.application.use_cases.compare_benchmarks import CompareBenchmarks
@@ -66,6 +72,7 @@ from app.application.use_cases.get_model_status import GetModelStatus
 from app.application.use_cases.get_observability import GetObservability
 from app.application.use_cases.get_resource_snapshot import GetResourceSnapshot
 from app.application.use_cases.load_model import LoadModel
+from app.application.use_cases.manage_api_keys import ManageApiKeys
 from app.application.use_cases.manage_baselines import ManageBaselines
 from app.application.use_cases.model_control import ModelControl
 from app.application.use_cases.read_matrix import ReadMatrix
@@ -88,6 +95,10 @@ logger = logging.getLogger(__name__)
 
 def _noop() -> None:
     return None
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
 
 
 @dataclass
@@ -126,6 +137,8 @@ class Container:
     estimate_cost: EstimateCost
     precision_matrices: PrecisionMatrices
     read_matrix: ReadMatrix
+    manage_api_keys: ManageApiKeys
+    authenticate_api_key: AuthenticateApiKey
     worker_broker: WorkerBroker | None = None
     dispose: Callable[[], None] = _noop
 
@@ -185,6 +198,7 @@ def build_container(
     benchmark_job_repository: BenchmarkJobRepository | None = None,
     baseline_repository: BaselineRepository | None = None,
     matrix_repository: MatrixRepository | None = None,
+    api_key_repository: ApiKeyRepository | None = None,
     benchmark_worker: BenchmarkWorkerPort | None = None,
 ) -> Container:
     """Composition root: the only place concrete adapters are chosen."""
@@ -227,6 +241,7 @@ def build_container(
         or benchmark_job_repository is None
         or baseline_repository is None
         or matrix_repository is None
+        or api_key_repository is None
     ):
         engine = build_engine(settings.database_url)
         dispose = engine.dispose
@@ -240,6 +255,7 @@ def build_container(
         )
         baseline_repository = baseline_repository or SqlAlchemyBaselineRepository(sessions)
         matrix_repository = matrix_repository or SqlAlchemyMatrixRepository(sessions)
+        api_key_repository = api_key_repository or SqlAlchemyApiKeyRepository(sessions)
     manage_baselines = ManageBaselines(benchmark_repository, baseline_repository)
     registry = InMemoryMetrics(settings.event_buffer_size)
     recorder = RunRecorder(
@@ -375,6 +391,8 @@ def build_container(
         estimate_cost=EstimateCost(benchmark_repository),
         precision_matrices=precision_matrices,
         read_matrix=ReadMatrix(matrix_repository, benchmark_repository),
+        manage_api_keys=ManageApiKeys(api_key_repository, _utcnow),
+        authenticate_api_key=AuthenticateApiKey(api_key_repository, _utcnow),
         dispose=dispose,
         worker_broker=worker_broker,
     )

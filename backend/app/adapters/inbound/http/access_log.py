@@ -112,6 +112,7 @@ class AccessLogMiddleware:
                     "status": shown,
                     "duration_ms": round(duration_ms, 3),
                     "request_id": request_id,
+                    **({"api_key_id": state["api_key_id"]} if "api_key_id" in state else {}),
                 },
             )
         except Exception as exc:  # observability must never break a request

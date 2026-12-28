@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.adapters.inbound.http.request_id import new_request_id
 from app.domain.exceptions import (
+    ApiKeyNotFoundError,
     BaselineNotFoundError,
     BenchmarkJobNotFoundError,
     BenchmarkNotCompletedError,
@@ -22,6 +23,7 @@ from app.domain.exceptions import (
     ExperimentRunNotFoundError,
     InferenceFailedError,
     InferxError,
+    InvalidApiKeyError,
     InvalidBenchmarkConfigError,
     InvalidDatasetError,
     InvalidEvaluationError,
@@ -44,10 +46,12 @@ from app.domain.exceptions import (
     OverloadedError,
     PersistenceUnavailableError,
     PromptHashMismatchError,
+    RateLimitedError,
     RequestCancelledError,
     ResourcesUnavailableError,
     RunNotFoundError,
     StaleAttemptError,
+    UnauthorizedApiKeyError,
     UnauthorizedWorkerError,
     UnsupportedCapabilityError,
     WorkerNotFoundError,
@@ -87,6 +91,14 @@ def describe_error(exc: Exception) -> tuple[int, str, str]:
         return 422, "invalid_request", str(exc)
     if isinstance(exc, InvalidDatasetError):
         return 422, "invalid_dataset", str(exc)
+    if isinstance(exc, UnauthorizedApiKeyError):
+        return 401, "unauthorized", "API key missing or not accepted"
+    if isinstance(exc, RateLimitedError):
+        return 429, "rate_limited", "too many requests for this API key"
+    if isinstance(exc, ApiKeyNotFoundError):
+        return 404, "api_key_not_found", "API key not found"
+    if isinstance(exc, InvalidApiKeyError):
+        return 422, "invalid_api_key", str(exc)
     if isinstance(exc, UnauthorizedWorkerError):
         return 401, "unauthorized_worker", "worker token missing or not accepted"
     if isinstance(exc, InvalidWorkerMessageError):

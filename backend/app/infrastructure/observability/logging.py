@@ -24,6 +24,7 @@ ALLOWED_EXTRA = (
     "status",
     "duration_ms",
     "attempt",
+    "api_key_id",
 )
 
 

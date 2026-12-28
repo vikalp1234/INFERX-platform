@@ -87,6 +87,7 @@ CATALOGUE: Mapping[str, MetricSpec] = {
     "jobs_total": _counter(("kind", "status"), kind=_JOB_KINDS, status=_OUTCOMES),
     "worker_attempts_total": _counter(("outcome",), outcome=_WORKER_OUTCOMES),
     "worker_auth_failures_total": _counter(),
+    "api_key_auth_failures_total": _counter(),
 }
 
 

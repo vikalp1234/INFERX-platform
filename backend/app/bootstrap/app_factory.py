@@ -8,6 +8,7 @@ import anyio.to_thread
 from fastapi import FastAPI
 
 from app.adapters.inbound.http.access_log import AccessLogMiddleware
+from app.adapters.inbound.http.api_key_auth import ApiKeyMiddleware
 from app.adapters.inbound.http.benchmark_jobs import benchmark_jobs_router
 from app.adapters.inbound.http.benchmark_matrix import benchmark_matrix_router
 from app.adapters.inbound.http.benchmarks import benchmarks_router
@@ -26,6 +27,7 @@ from app.adapters.inbound.http.stream import stream_router
 from app.adapters.inbound.http.system import system_router
 from app.adapters.inbound.http.tokenize import tokenize_router
 from app.adapters.inbound.http.worker_routes import internal_router, public_router
+from app.application.services.rate_limiter import TokenBucketLimiter
 from app.bootstrap.container import Container, build_container
 from app.domain.exceptions import InferxError, PersistenceUnavailableError
 from app.infrastructure.config.settings import Settings
@@ -35,6 +37,19 @@ from app.infrastructure.observability.logging import configure_logging
 logger = logging.getLogger(__name__)
 
 _WORKER_RESULT_PATH = re.compile(r"/v1/internal/workers/[0-9a-f]{32}/attempts/[0-9a-f]{32}/result")
+
+
+def _warn_about_access(container: Container) -> None:
+    """Say at startup when the API is open in production, or closed to everyone."""
+    if not container.settings.api_key_auth:
+        if container.settings.env == "production":
+            logger.warning("api_key_auth_disabled")
+        return
+    try:
+        if not container.manage_api_keys.count_active():
+            logger.warning("api_key_auth_without_keys")
+    except InferxError as exc:
+        logger.error("api_key_check_failed", extra={"error_type": type(exc).__name__})
 
 
 def create_app(container: Container | None = None) -> FastAPI:
@@ -50,6 +65,7 @@ def create_app(container: Container | None = None) -> FastAPI:
                 upgrade_to_head(container.settings.database_url)
             except PersistenceUnavailableError:
                 logger.error("migration_unavailable")
+        _warn_about_access(container)
         try:
             interrupted = container.experiment_runs.recover()
             if interrupted:
@@ -126,6 +142,14 @@ def create_app(container: Container | None = None) -> FastAPI:
         # A worker's result carries every raw observation; only its route gets the larger cap.
         pattern_overrides=[(_WORKER_RESULT_PATH, 4 * 1024 * 1024)],
     )
+    # Outside the body limit, so a refused body is never read; inside the access log.
+    if container.settings.api_key_auth:
+        app.add_middleware(
+            ApiKeyMiddleware,
+            authenticate=container.authenticate_api_key,
+            limiter=TokenBucketLimiter(container.settings.api_key_requests_per_minute),
+            metrics=container.metrics,
+        )
     # Between the body limit and the request ID: it sees the ID and also records 413s.
     app.add_middleware(AccessLogMiddleware, metrics=container.metrics)
     app.add_middleware(RequestIdMiddleware)
