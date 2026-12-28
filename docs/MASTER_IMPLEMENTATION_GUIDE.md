@@ -710,6 +710,7 @@ Maintain a project board and evidence links. Suggested initial status table:
 | Core learning platform | v1.0 | PLANNED | Tagged release |
 | Repeatable benchmarks | v2.0 | PLANNED | Raw experiment results |
 | Multi-engine adapters | v3.0 | PLANNED | Adapter contract/tests |
+| API keys and per-key rate limit | v3.3 | IMPLEMENTED, unreleased | Tests; `docs/v3.3.0-verification.md` |
 | RBAC and tenant isolation | v3.3/v4.0 | PLANNED | Security tests |
 | Production operations | v4.0 | PLANNED | Runbooks, deployment and recovery evidence |
 

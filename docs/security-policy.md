@@ -57,10 +57,10 @@ The maintainer owns repository security policy, protected-branch settings, scann
 
 ### 9. HTTP API trust boundary (v0.3.0)
 
-- The API has **no authentication or authorization** yet. Bind to loopback (the default) or a trusted network; do not expose it publicly.
+- **By default the API has no authentication**, and it has no authorization (roles) at all. Bind to loopback (the default) or a trusted network; do not expose it publicly. Optional API keys arrived in v3.3.0 (section 20). Every later note that says there is no authentication describes the default, with `INFERX_API_KEY_AUTH` off.
 - Requests cannot select a model, load or unload models, or run code; unknown JSON fields are rejected.
 - Prompts and generated text are never written to logs or error bodies; request IDs from clients are validated before use.
-- Inputs are bounded (prompt length, output tokens, body size) and concurrency/waiting is bounded per process. Rate limiting per user arrives with identity (v3.3 / v4.0).
+- Inputs are bounded (prompt length, output tokens, body size) and concurrency/waiting is bounded per process. A per-key rate limit exists when API keys are on (section 20); per-user quotas arrive with identity (v4.0).
 
 ### 10. Model control and run history (v1.0.0 Plan A)
 
@@ -138,3 +138,12 @@ The maintainer owns repository security policy, protected-branch settings, scann
 - **No orphan.** If the API dies the worker sees the pipe close and exits at once; on shutdown the API cancels, waits the grace period and kills.
 - **Bounded.** One job at a time, bounded attempts, a heartbeat timeout and a job time limit, so a stuck or looping worker cannot hold the model forever.
 - **Still no authentication.** Anyone who can reach the API can start a benchmark job.
+
+### 20. API keys (v3.3.0, off by default)
+
+- `INFERX_API_KEY_AUTH=true` requires a key on every HTTP route except `/health` and the worker routes, which keep `INFERX_WORKER_TOKEN`. A route added later is closed without further work.
+- Keys are made and revoked only by `python -m app.bootstrap.keys_cli` on the server; no route can create one. A key is shown once. The database holds its SHA-256, never the key; a fast hash is enough because the secret is 256 random bits.
+- Every refusal reads the same (401), the request body is not read, and neither keys nor hashes are logged. The access log records the key's non-secret id.
+- If the key store cannot be read the API answers 503: it fails closed.
+- The rate limit is per key, in one process's memory, and resets on restart. Failed attempts are counted, not limited; they can push older events out of the in-memory failure list.
+- **Not covered:** TLS (put it in front; otherwise the key travels in clear text), users, roles, tenant isolation (all keys share all data), an audit log of key administration. A stream or job already running is not stopped when its key is revoked.
