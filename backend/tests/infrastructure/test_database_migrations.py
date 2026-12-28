@@ -220,3 +220,24 @@ def test_0009_creates_and_drops_only_the_matrices_table(tmp_path):
     command.downgrade(config, "0008")
     tables = set(inspect(engine).get_table_names())
     assert "benchmark_matrices" not in tables and "benchmark_baselines" in tables
+
+
+def test_0010_creates_and_drops_only_the_api_keys_table(tmp_path):
+    from pathlib import Path
+
+    from alembic import command
+    from alembic.config import Config
+
+    url = f"sqlite:///{tmp_path / 'm10.db'}"
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).parents[2] / "migrations"))
+    config.attributes["url"] = url
+    command.upgrade(config, "0009")
+    engine = build_engine(url)
+    assert "api_keys" not in inspect(engine).get_table_names()
+    command.upgrade(config, "0010")
+    tables = set(inspect(engine).get_table_names())
+    assert {"api_keys", "benchmark_matrices", "benchmark_baselines"} <= tables
+    command.downgrade(config, "0009")
+    tables = set(inspect(engine).get_table_names())
+    assert "api_keys" not in tables and "benchmark_matrices" in tables

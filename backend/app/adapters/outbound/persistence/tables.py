@@ -195,3 +195,16 @@ class EvaluationRunRow(Base):
     environment: Mapped[dict[str, str]] = mapped_column(JSON, nullable=False)
     limitations: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     protocol_version: Mapped[str] = mapped_column(String(32), nullable=False)
+
+
+class ApiKeyRow(Base):
+    """An API key's digest and lifetime. There is no column that could hold the key."""
+
+    __tablename__ = "api_keys"
+
+    key_id: Mapped[str] = mapped_column(String(8), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
