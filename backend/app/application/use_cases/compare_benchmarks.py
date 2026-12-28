@@ -6,7 +6,7 @@ Reports means and deltas only. It never claims statistical significance.
 from dataclasses import dataclass
 
 from app.application.ports.outbound.benchmark_repository import BenchmarkRepository
-from app.domain.benchmarks.benchmark import BenchmarkRecord
+from app.domain.benchmarks.benchmark import BenchmarkRecord, same_output_length
 from app.domain.exceptions import BenchmarkNotFoundError
 
 _MIN_OBSERVATIONS = 3
@@ -29,6 +29,9 @@ class BenchmarkComparison:
     b: str
     metrics: tuple[MetricComparison, ...]
     warnings: tuple[str, ...]
+
+
+OUTPUT_LENGTH_WARNING = "output token counts differ; total time is not like for like"
 
 
 def _precision_differs(a: BenchmarkRecord, b: BenchmarkRecord) -> bool:
@@ -58,6 +61,11 @@ def comparison_warnings(a: BenchmarkRecord, b: BenchmarkRecord) -> tuple[str, ..
             "engine differs between the two benchmarks",
         ),
         (_precision_differs(a, b), "precision differs between the two benchmarks"),
+        (
+            bool(a.observations and b.observations)
+            and not same_output_length(a.observations, b.observations),
+            OUTPUT_LENGTH_WARNING,
+        ),
         (a.measured_runs != b.measured_runs, "requested measured run counts differ"),
         (a.status == "failed", "benchmark A failed part-way; its observations are incomplete"),
         (b.status == "failed", "benchmark B failed part-way; its observations are incomplete"),

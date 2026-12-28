@@ -9,7 +9,7 @@ No prompt text, generated text or token ids are ever held here.
 
 import re
 import statistics
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
@@ -64,6 +64,17 @@ class BenchmarkObservation:
     decode_tps: float | None
     total_ms: float
     token_offsets_ns: tuple[int, ...]
+
+
+def same_output_length(
+    a: Sequence[BenchmarkObservation], b: Sequence[BenchmarkObservation]
+) -> bool:
+    """Did every run on both sides produce the same number of tokens?
+
+    Only then is total time like for like: a run that stops early is not a faster one.
+    """
+    lengths = {o.output_tokens for o in a}
+    return len(lengths) == 1 and lengths == {o.output_tokens for o in b}
 
 
 @dataclass(frozen=True)
