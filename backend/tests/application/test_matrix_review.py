@@ -186,3 +186,31 @@ def test_an_environment_read_while_unloaded_is_not_remembered():
     probe.value = "float16"
     recorder.record_cancelled("generate", "r2", CONFIG, None)
     assert runs.get("r2").environment["precision"] == "float16"
+
+
+def test_delete_is_refused_while_the_final_save_is_still_being_written():
+    import threading
+    import time
+
+    release = threading.Event()
+
+    class SlowFinalSave(InMemoryMatrixRepository):
+        def save(self, rec):
+            if rec.status == "completed":
+                release.wait(10)
+            super().save(rec)
+
+    repo = SlowFinalSave()
+    service = PrecisionMatrices(FakeRunner(), repo, ExclusiveJobSlot(), True, delete_wait_s=0.05)
+    view = service.start("hello", CONFIG, 1, 5, None, ["bfloat16"])
+    deadline = time.monotonic() + 5
+    while service.get(view.matrix_id).status != "completed" and time.monotonic() < deadline:
+        time.sleep(0.01)
+    with pytest.raises(MatrixRunningError):
+        service.delete(view.matrix_id)
+    release.set()
+    while repo.get(view.matrix_id).status != "completed" and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.05)
+    service.delete(view.matrix_id)
+    assert repo.get(view.matrix_id) is None

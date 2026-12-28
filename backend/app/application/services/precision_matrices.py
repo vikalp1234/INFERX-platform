@@ -85,7 +85,9 @@ class PrecisionMatrices:
         enabled: bool,
         metrics: MetricsPort | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        delete_wait_s: float = 5.0,
     ) -> None:
+        self._delete_wait_s = delete_wait_s
         self._runner = runner
         self._matrices = matrices
         self._slot = slot
@@ -197,8 +199,9 @@ class PrecisionMatrices:
             live = self._live.get(matrix_id)
             if live is not None and live.active:
                 raise MatrixRunningError("cancel the matrix before deleting it")
-        if live is not None:
-            live.done.wait(5)  # its last save must not bring it back
+        # Its last save must not bring it back: refuse while that is still being written.
+        if live is not None and not live.done.wait(self._delete_wait_s):
+            raise MatrixRunningError("the matrix is still being saved; try again")
         found = self._matrices.delete(matrix_id)
         with self._lock:
             found = self._live.pop(matrix_id, None) is not None or found

@@ -198,6 +198,8 @@ describe("MatrixPanel", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Earlier matrices" }), "m1");
     await screen.findByRole("table", { name: /precision matrix/i });
     await user.click(screen.getByRole("button", { name: "Delete matrix" }));
+    expect(deleteMatrix).not.toHaveBeenCalled(); // it asks first: the agreement numbers cannot be recomputed
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     expect(deleteMatrix).toHaveBeenCalledWith("m1");
     await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
   });
@@ -233,5 +235,66 @@ describe("MatrixPanel", () => {
   it("says the speed verdict comes when the matrix finishes", async () => {
     await open(matrix({ status: "running", variants: [reference, { ...fast, speed: null }, { ...lossy, status: "running", agreement: null, speed: null, medians: null }] }));
     expect(within(rowOf("bfloat16")).getByText("Judged when the matrix finishes")).toBeInTheDocument();
+  });
+
+  const older = () => matrix({ matrixId: "m0", variants: [reference, fast] });
+  const busy = () => matrix({ status: "running", finishedAt: null, variants: [reference, { ...fast, status: "running", agreement: null, speed: null }] });
+
+  it("keeps the running matrix in reach while an earlier one is shown", async () => {
+    const listMatrices = vi.fn(() => Promise.resolve([busy(), older()]));
+    const user = userEvent.setup();
+    show(withEngine({ listMatrices, getMatrix: vi.fn((id: string) => Promise.resolve(id === "m1" ? busy() : older())) }));
+    await screen.findByRole("button", { name: "Cancel matrix" });
+    await user.type(screen.getByRole("textbox", { name: "Matrix prompt" }), "hi");
+    await user.click(await screen.findByRole("checkbox", { name: "bfloat16" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Earlier matrices" }), "m0");
+    expect(screen.getByRole("button", { name: "Run matrix" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Show running matrix" }));
+    expect(await screen.findByRole("button", { name: "Cancel matrix" })).toBeInTheDocument();
+  });
+
+  it("keeps refreshing the list while a matrix is running", async () => {
+    const listMatrices = vi.fn(() => Promise.resolve([busy()]));
+    show(withEngine({ listMatrices, getMatrix: vi.fn(() => Promise.resolve(busy())) }));
+    await waitFor(() => expect(listMatrices.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 5000 });
+  }, 8000);
+
+  const deleteShown = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole("button", { name: "Delete matrix" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+  };
+  const pickShown = async (user: ReturnType<typeof userEvent.setup>) => {
+    await screen.findByRole("option", { name: /completed/ });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Earlier matrices" }), "m1");
+    await screen.findByRole("table", { name: /precision matrix/i });
+  };
+
+  it("removes a matrix that was already deleted elsewhere", async () => {
+    const deleteMatrix = vi.fn(() => Promise.reject(new ApiError("matrix_not_found", "matrix not found", 404)));
+    const user = userEvent.setup();
+    show(withEngine({ listMatrices: vi.fn(() => Promise.resolve([matrix()])), getMatrix: vi.fn(() => Promise.resolve(matrix())), deleteMatrix }));
+    await pickShown(user);
+    await deleteShown(user);
+    await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not bring a deleted matrix back when the list cannot be refreshed", async () => {
+    const stale = vi.fn().mockResolvedValueOnce([busy()]).mockRejectedValue(new Error("offline"));
+    const user = userEvent.setup();
+    show(withEngine({ listMatrices: stale, getMatrix: vi.fn(() => Promise.resolve(matrix())) }));
+    await deleteShown(user);
+    await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
+  });
+
+  it("shows a started matrix without waiting for the list to refresh", async () => {
+    const listMatrices = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockReturnValue(new Promise(() => undefined));
+    const user = userEvent.setup();
+    show(withEngine({ listMatrices, startMatrix: vi.fn(() => Promise.resolve(busy())), getMatrix: vi.fn(() => Promise.resolve(busy())) }));
+    await fillAndRun(user);
+    expect(await screen.findByRole("button", { name: "Cancel matrix" })).toBeInTheDocument();
   });
 });
