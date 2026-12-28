@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     worker_drain_timeout_s: float = Field(default=60.0, gt=0)
     worker_allow_insecure: bool = False
     worker_claim_wait_s: float = Field(default=10.0, gt=0, le=60)
+    api_key_auth: bool = False  # require an API key on every route except /health
+    api_key_requests_per_minute: int = Field(default=600, ge=0)  # per key; 0 = no limit
 
     @model_validator(mode="after")
     def _heartbeat_timeout_exceeds_interval(self) -> "Settings":
