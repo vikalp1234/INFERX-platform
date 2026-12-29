@@ -21,7 +21,9 @@ export function AccessKeyPanel({ store }: { store: AccessKeyStore }) {
     if (!usable) return;
     store.set(key);
     setText("");
-    void client.invalidateQueries();
+    // Cancel first: a request still on its way without the key would otherwise be joined, and its
+    // late 401 would stay on the page.
+    void client.cancelQueries().then(() => client.invalidateQueries());
   };
 
   const problem = invalid

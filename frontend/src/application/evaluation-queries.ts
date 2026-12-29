@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../domain/api-error";
 import { type EvaluationComparison, type EvaluationJob, type EvaluationPage, type EvaluationRecord, type EvaluationRequest, type EvaluatorInfo, type SampleDataset, isEvaluationJobActive } from "../domain/evaluation";
 import { useApi } from "./api-context";
+import { useRunningJob } from "./use-running-job";
 
 const LIST_KEY = "evaluations";
 const POLL_MS = 1000;
@@ -51,23 +52,11 @@ export function useEvaluationJob(onFinished?: (job: EvaluationJob) => void) {
     onFinishedRef.current = onFinished;
   });
 
-  useEffect(() => {
-    let live = true;
-    api
-      .listEvaluationJobs()
-      .then((jobs) => {
-        const active = jobs.find(isEvaluationJobActive);
-        if (live && active) {
-          busy.current = true;
-          notified.current = null;
-          setJobId(active.jobId);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [api]);
+  useRunningJob(["evaluation-running", api.mode], () => api.listEvaluationJobs(), isEvaluationJobActive, (found) => {
+    busy.current = true;
+    notified.current = null;
+    setJobId(found.jobId);
+  });
 
   const query = useQuery<EvaluationJob>({
     queryKey: ["evaluation-job", api.mode, jobId],

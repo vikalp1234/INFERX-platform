@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
+import { HttpResponse, delay, http } from "msw";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 import { axe } from "vitest-axe";
@@ -8,7 +8,7 @@ import { DemoInferxApi } from "../../adapters/demo/demo-inferx-api";
 import { HttpInferxApi } from "../../adapters/http/http-inferx-api";
 import { App } from "../../app/App";
 import { createAccessKeyStore } from "../../application/access-key";
-import { BASE, modelBody } from "../../test/msw-handlers";
+import { BASE, evaluationJobBody, experimentRunBody, jobBody, modelBody } from "../../test/msw-handlers";
 import { renderApp, testQueryClient } from "../../test/render-app";
 import { server } from "../../test/server";
 
@@ -30,10 +30,10 @@ beforeEach(() => {
   );
 });
 
-function renderLive() {
+function renderLive(route = "/") {
   const accessKey = createAccessKeyStore();
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[route]}>
       <App api={new HttpInferxApi(BASE, undefined, accessKey)} accessKey={accessKey} queryClient={testQueryClient()} />
     </MemoryRouter>,
   );
@@ -101,6 +101,43 @@ describe("access key panel", () => {
   it("does not appear in demo mode", async () => {
     renderApp(new DemoInferxApi());
     await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByLabelText("Access key")).not.toBeInTheDocument();
+  });
+});
+
+describe("after a reload, with a job still running on the server", () => {
+  it.each([
+    ["/benchmarks", "/v1/benchmarks/jobs", jobBody, `/v1/benchmarks/jobs/${jobBody.job_id}`, "Cancel benchmark"],
+    ["/evaluation", "/v1/evaluations/jobs", evaluationJobBody, `/v1/evaluations/jobs/${evaluationJobBody.job_id}`, "Cancel evaluation"],
+    ["/experiments", "/v1/experiment-runs", experimentRunBody, `/v1/experiment-runs/${experimentRunBody.run_id}`, "Cancel run"],
+  ])("%s shows it once the key is entered", async (route, listPath, job, jobPath, button) => {
+    const keyed = (body: object) => ({ request }: { request: Request }) =>
+      request.headers.get("authorization") === `Bearer ${good}`
+        ? HttpResponse.json(body)
+        : HttpResponse.json({ error: { code: "unauthorized", message: "no", request_id: "r" } }, { status: 401 });
+    server.use(http.get(`${BASE}${listPath}`, keyed({ items: [job] })), http.get(`${BASE}${jobPath}`, keyed(job)));
+    renderLive(route);
+    await submit(good);
+    expect(await screen.findByRole("button", { name: button })).toBeInTheDocument();
+  });
+});
+
+describe("a refusal that arrives after the key was entered", () => {
+  it("is not left on the page", async () => {
+    let answered = 0;
+    server.use(
+      http.get(`${BASE}/v1/benchmarks`, async ({ request }) => {
+        if (request.headers.get("authorization") === `Bearer ${good}`) return HttpResponse.json({ items: [], total: 0, limit: 20, offset: 0 });
+        await delay(600);
+        answered += 1;
+        return HttpResponse.json({ error: { code: "unauthorized", message: "slow refusal", request_id: "r" } }, { status: 401 });
+      }),
+    );
+    renderLive("/benchmarks");
+    await submit(good);
+    await waitFor(() => expect(answered).toBeGreaterThan(0));
+    await delay(100);
+    expect(screen.queryByText(/slow refusal/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Access key")).not.toBeInTheDocument();
   });
 });

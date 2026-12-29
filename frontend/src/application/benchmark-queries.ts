@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../domain/api-error";
 import { type BenchmarkComparison, type BenchmarkJob, type BenchmarkPage, type BenchmarkRecord, type BenchmarkRequest, isJobActive } from "../domain/benchmark";
 import { useApi } from "./api-context";
+import { useRunningJob } from "./use-running-job";
 
 const LIST_KEY = "benchmarks";
 
@@ -59,23 +60,11 @@ export function useBenchmarkJob(onFinished?: (job: BenchmarkJob) => void) {
     onFinishedRef.current = onFinished;
   });
 
-  useEffect(() => {
-    let live = true;
-    api
-      .listBenchmarkJobs()
-      .then((jobs) => {
-        const active = jobs.find(isJobActive);
-        if (live && active) {
-          busy.current = true;
-          notified.current = null;
-          setJobId(active.jobId);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [api]);
+  useRunningJob(["benchmark-running", api.mode], () => api.listBenchmarkJobs(), isJobActive, (found) => {
+    busy.current = true;
+    notified.current = null;
+    setJobId(found.jobId);
+  });
 
   const query = useQuery<BenchmarkJob>({
     queryKey: ["benchmark-job", api.mode, jobId],
