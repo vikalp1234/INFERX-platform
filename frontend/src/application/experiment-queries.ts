@@ -4,6 +4,7 @@ import { ApiError } from "../domain/api-error";
 import type { ExportedFile } from "../domain/benchmark";
 import { type Experiment, type ExperimentPage, type ExperimentRequest, type ExperimentResults, type ExperimentRun, isRunActive } from "../domain/experiment";
 import { useApi } from "./api-context";
+import { useRunningJob } from "./use-running-job";
 
 const LIST_KEY = "experiments";
 const RESULTS_KEY = "experiment-results";
@@ -73,23 +74,11 @@ export function useExperimentRun(onFinished?: (run: ExperimentRun) => void) {
     onFinishedRef.current = onFinished;
   });
 
-  useEffect(() => {
-    let live = true;
-    api
-      .listActiveExperimentRuns()
-      .then((runs) => {
-        const active = runs.find(isRunActive);
-        if (live && active) {
-          busy.current = true;
-          notified.current = null;
-          setRunId(active.runId);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [api]);
+  useRunningJob(["experiment-running", api.mode], () => api.listActiveExperimentRuns(), isRunActive, (found) => {
+    busy.current = true;
+    notified.current = null;
+    setRunId(found.runId);
+  });
 
   const query = useQuery<ExperimentRun>({
     queryKey: ["experiment-run", api.mode, runId],

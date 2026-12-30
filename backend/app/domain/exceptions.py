@@ -271,3 +271,31 @@ class UnauthorizedWorkerError(InferxError):
     """A worker request carried no valid worker token. Never says why."""
 
     code = "unauthorized_worker"
+
+
+class UnauthorizedApiKeyError(InferxError):
+    """A request carried no valid API key. Never says why."""
+
+    code = "unauthorized"
+
+
+class ApiKeyNotFoundError(InferxError):
+    """No API key has the given id."""
+
+    code = "api_key_not_found"
+
+
+class InvalidApiKeyError(InferxError):
+    """The name or lifetime asked for a new API key is not allowed."""
+
+    code = "invalid_api_key"
+
+
+class RateLimitedError(InferxError):
+    """An API key has used its request allowance for now."""
+
+    code = "rate_limited"
+
+    def __init__(self, retry_after_s: float) -> None:
+        super().__init__("too many requests for this API key")
+        self.retry_after_s = retry_after_s

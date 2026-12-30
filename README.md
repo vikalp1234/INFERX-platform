@@ -4,7 +4,7 @@
 
 INFERX is an open-source engineering platform to understand, inspect, measure, compare and optimize LLM inference and model serving. It is not just a chatbot.
 
-> **Status: v3.2.1, the closing release of this stage (tagged only after the owner approves; there are no v2.3.2 or v3.0.x tags).** A learning and measurement platform for local or trusted use: **no authentication, not production-ready** (that is v4.0.0). Do not expose it on a public network. Only the items marked IMPLEMENTED below exist; development stops here for now, and the rest of the roadmap is deferred (see [What is deferred](#what-is-deferred)).
+> **Status: v3.2.1, the closing release of this stage (tagged only after the owner approves; there are no v2.3.2 or v3.0.x tags).** A learning and measurement platform for local or trusted use: **no user accounts, no tenant isolation, not production-ready** (that is v4.0.0); [API keys](#api-keys) exist on the unreleased v3.3.0 line and are off by default. Do not expose it on a public network. Only the items marked IMPLEMENTED below exist; development stops here for now, and the rest of the roadmap is deferred (see [What is deferred](#what-is-deferred)).
 
 ## Roadmap status
 
@@ -73,7 +73,7 @@ uv run python -m app.bootstrap.cli "The capital of France is" --temperature 0.8 
 uv run pytest -m model           # real-model contract tests
 ```
 
-## HTTP API (local use only — no authentication)
+## HTTP API (local use)
 
 ```bash
 INFERX_AUTOLOAD_MODEL=true uv run uvicorn app.main:app --host 127.0.0.1 --port 8000   # needs uv sync --extra ml
@@ -83,6 +83,24 @@ curl -N -X POST http://127.0.0.1:8000/v1/generate/stream \
 ```
 
 Routes: `GET /health`, `GET /v1/model`, `POST /v1/model/load|unload` (off by default), `POST /v1/tokenize`, `POST /v1/generate`, `POST /v1/generate/stream`, `GET|DELETE /v1/runs`, `/v1/benchmarks` (including background `/v1/benchmarks/jobs`), `/v1/experiments` (saved experiments, results and reports), `/v1/experiment-runs` (background runs) and `GET /v1/system/resources`. See the [API reference](docs/api.md).
+
+## API keys
+
+Off by default. Unreleased (v3.3.0 line). To require a key on every route except `/health`:
+
+```bash
+cd backend
+uv run python -m app.bootstrap.keys_cli create --name laptop      # prints the key once
+uv run python -m app.bootstrap.keys_cli list
+uv run python -m app.bootstrap.keys_cli revoke <id>
+INFERX_API_KEY_AUTH=true uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Send it as `Authorization: Bearer <key>`; the web app asks for it and keeps it only while the page is open. Run `keys_cli` against the same database as the server (it prints which one it used). Each key may make `INFERX_API_KEY_REQUESTS_PER_MINUTE` requests (default 600, `0` for no limit).
+
+- **Put TLS in front** if the API is reachable beyond your own machine: over plain HTTP the key travels in clear text.
+- **All keys see and change the same data**, and any valid key can do everything the API allows. There are no users or roles.
+- With keys on, a database outage stops every request, and the interactive `/docs` page cannot be used.
 
 ## Frontend and the full app (v1.0.0 line)
 

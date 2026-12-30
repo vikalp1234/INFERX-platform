@@ -1,10 +1,20 @@
 # INFERX HTTP API (v0.3.0 + v1.0.0 Plan A and B additions)
 
-> **Trust boundary.** There is **no authentication** in v0.3.0. Run the API on loopback or a trusted network only (default bind `127.0.0.1`). Do not expose it to the public internet. Identity and tenant isolation arrive in later releases (v3.3 / v4.0). The API is not production-ready.
+> **Trust boundary.** There is **no authentication** by default ([API keys](#api-keys-v330-off-by-default) are optional since v3.3.0). Run the API on loopback or a trusted network only (default bind `127.0.0.1`). Do not expose it to the public internet. Identity and tenant isolation arrive in later releases (v3.3 / v4.0). The API is not production-ready.
 
 Start (from `backend/`): `INFERX_AUTOLOAD_MODEL=true uv run uvicorn app.main:app --host 127.0.0.1 --port 8000` (needs `uv sync --extra ml`). Without autoload the model is not loaded and the POST routes return `409 model_not_loaded`.
 
 The model is the configured, pinned one (`INFERX_MODEL_ID` / `INFERX_MODEL_REVISION`). **No request can choose a model.**
+
+## API keys (v3.3.0, off by default)
+
+With `INFERX_API_KEY_AUTH=true` every route except `GET /health` and the worker routes needs `Authorization: Bearer <key>`, including unknown paths and `/docs`. Keys are made with `python -m app.bootstrap.keys_cli`, never over HTTP. Any valid key can use every route.
+
+| Status | Code | When |
+|---|---|---|
+| 401 | `unauthorized` | Key missing, malformed, unknown, expired or revoked (same answer for all); carries `WWW-Authenticate: Bearer` |
+| 429 | `rate_limited` | The key passed `INFERX_API_KEY_REQUESTS_PER_MINUTE`; `Retry-After` gives the seconds to wait |
+| 503 | `persistence_unavailable` | The key store cannot be read |
 
 ## Routes
 

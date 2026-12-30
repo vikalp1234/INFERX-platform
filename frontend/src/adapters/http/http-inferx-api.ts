@@ -1,3 +1,4 @@
+import type { AccessKeyStore } from "../../application/access-key";
 import type { InferxApi } from "../../application/ports/inferx-api";
 import { ApiError } from "../../domain/api-error";
 import type { ModelStatus } from "../../domain/model";
@@ -86,17 +87,25 @@ export class HttpInferxApi implements InferxApi {
   constructor(
     private readonly baseUrl: string,
     private readonly fetchFn: typeof fetch = (...args) => fetch(...args),
+    private readonly accessKey?: AccessKeyStore,
   ) {}
 
   private async fetchOk(path: string, init?: RequestInit): Promise<Response> {
+    const key = this.accessKey?.key() ?? null;
+    const sent = key === null ? init : { ...init, headers: { ...(init?.headers as Record<string, string> | undefined), Authorization: `Bearer ${key}` } };
     let res: Response;
     try {
-      res = await this.fetchFn(`${this.baseUrl}${path}`, init);
+      res = await this.fetchFn(`${this.baseUrl}${path}`, sent);
     } catch (err) {
       if (init?.signal?.aborted) throw err;
       throw new ApiError("network_error", "could not reach the backend", 0);
     }
-    if (!res.ok) throw await errorFromResponse(res);
+    if (!res.ok) {
+      const error = await errorFromResponse(res);
+      // "unauthorized" means the API key; a worker's token has its own code.
+      if (error.code === "unauthorized") this.accessKey?.refuse(key);
+      throw error;
+    }
     return res;
   }
 

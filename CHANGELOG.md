@@ -4,6 +4,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+- **API keys (v3.3.0 line), off by default.** `INFERX_API_KEY_AUTH=true` requires `Authorization: Bearer <key>` on every route except `/health` and the worker routes. Keys are created, listed and revoked with `python -m app.bootstrap.keys_cli`, stored as SHA-256 only, with optional expiry (table `api_keys`, migration 0010). Per-key request limit `INFERX_API_KEY_REQUESTS_PER_MINUTE` (default 600). New error codes `unauthorized` and `rate_limited`, counter `api_key_auth_failures_total`, access-log field `api_key_id`. The web app asks for a key and keeps it in memory only. No new dependency. Design: [v3.3.0 design](docs/superpowers/specs/2026-12-28-v3.3.0-api-keys-design.md).
+- Limits: no users, roles or tenant isolation (all keys share all data); TLS is not provided; with keys on, a database outage stops every request and `/docs` cannot be used; the limit is per process. Not production-ready.
+
 ## [3.2.1] - 2026-12-28
 
 Precision variants, the CPU precision matrix and a fix to the regression check. The closing release of this stage: v3.2.2 and later roadmap items are deferred. For local or trusted use; **no authentication, not production-ready** (v4.0.0). Evidence: [docs/v3.2.1-verification.md](docs/v3.2.1-verification.md).
