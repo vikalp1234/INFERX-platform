@@ -112,6 +112,10 @@ def test_shutdown_leaves_no_worker_process():
     with client:
         job_id = start(client).json()["job_id"]
         poll(client, job_id, {"running"}, timeout=30)
+        # "running" is reported just before the worker is spawned, so wait for the process.
+        deadline = time.monotonic() + 10
+        while not multiprocessing.active_children() and time.monotonic() < deadline:
+            time.sleep(0.01)
         assert multiprocessing.active_children()
         container.shutdown(5.0)
     deadline = time.monotonic() + 10
