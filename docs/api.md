@@ -107,7 +107,7 @@ A request that **uses** a control the engine lacks gets `422 unsupported_capabil
 
 ## Evaluation (v2.2.0)
 
-Protocol and meaning of scores: [evaluation-protocol.md](evaluation-protocol.md). All routes are for local or trusted use (no authentication).
+Protocol and meaning of scores: [evaluation-protocol.md](evaluation-protocol.md). All routes are for local or trusted use ([API keys](#api-keys-v330-off-by-default) are off by default).
 
 | Route | Purpose |
 |---|---|
@@ -123,7 +123,7 @@ Errors: `422 invalid_dataset` (malformed dataset; message has a line number and 
 
 ## Observability (v2.2.1)
 
-Process-local metrics for local or trusted use (no authentication). Everything resets when the server restarts and is not persisted. Nothing here contains a prompt, dataset, reference or generated text: only counts, timings and closed or templated labels. Design: [architecture](architecture/v2.2.1-observability.md).
+Process-local metrics for local or trusted use ([API keys](#api-keys-v330-off-by-default) are off by default). Everything resets when the server restarts and is not persisted. Nothing here contains a prompt, dataset, reference or generated text: only counts, timings and closed or templated labels. Design: [architecture](architecture/v2.2.1-observability.md).
 
 | Route | Purpose |
 |---|---|
@@ -237,7 +237,7 @@ See [the v1.0.0 Plan A architecture notes](architecture/v1.0.0-backend-lifecycle
 
 ## Not supported yet
 
-Authentication, per-user rate limits, load/unload timeouts, cancel-by-ID, stop sequences, chat templates, prompt/response retention (never stored), benchmarks (next v1.0.0 plan).
+User accounts and roles, per-user rate limits, load/unload timeouts, cancel-by-ID, stop sequences, chat templates, prompt/response retention (never stored), benchmarks (next v1.0.0 plan).
 
 ## Shutdown behavior (v1.1.0)
 
