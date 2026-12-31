@@ -1,6 +1,8 @@
 # INFERX v1.0.0 user guide
 
-INFERX v1.0.0 is a **learning and measurement tool for local or trusted use**. It has no authentication and is not production-ready (that is v4.0.0).
+INFERX v1.0.0 is a **learning and measurement tool for local or trusted use**. It has no authentication by default and is not production-ready (that is v4.0.0).
+
+**Access keys (optional, unreleased v3.3.0 line).** When the server runs with `INFERX_API_KEY_AUTH=true`, the app asks for an access key. The key is kept only while the page is open, so reloading asks again. See [API keys](../README.md#api-keys) for how to create one.
 
 ## Starting it
 

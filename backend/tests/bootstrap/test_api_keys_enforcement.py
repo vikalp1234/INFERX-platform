@@ -127,6 +127,20 @@ def test_each_key_has_its_own_limit():
             assert client.get("/health").status_code == 200
 
 
+def test_a_rate_limited_request_is_logged_with_its_key_id(caplog):
+    app, container = build(api_key_requests_per_minute=1)
+    with TestClient(app) as client:
+        key, presented = container.manage_api_keys.create("a")
+        client.get("/v1/model", headers=bearer(presented))
+        with caplog.at_level(logging.INFO):
+            caplog.clear()
+            assert client.get("/v1/model", headers=bearer(presented)).status_code == 429
+    formatter = JsonFormatter()
+    logged = "\n".join(formatter.format(r) for r in caplog.records)
+    assert f'"api_key_id": "{key.key_id}"' in logged
+    assert presented not in logged
+
+
 def test_a_database_outage_never_lets_a_request_in():
     app, _ = build(InMemoryApiKeyRepository(fail=True))
     with TestClient(app) as client:

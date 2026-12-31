@@ -48,13 +48,14 @@ class ApiKeyMiddleware:
             return
         try:
             key_id = await anyio.to_thread.run_sync(self.authenticate.execute, _bearer(scope))
+            # Set before the limiter, so the log of a limited request says which key it was.
+            scope.setdefault("state", {})["api_key_id"] = key_id
             wait = self.limiter.acquire(key_id)
             if wait:
                 raise RateLimitedError(wait)
         except InferxError as exc:
             await self._refuse(exc, scope, receive, send)
             return
-        scope.setdefault("state", {})["api_key_id"] = key_id
         await self.app(scope, receive, send)
 
     async def _refuse(self, exc: InferxError, scope: Scope, receive: Receive, send: Send) -> None:
