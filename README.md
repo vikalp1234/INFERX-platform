@@ -4,7 +4,7 @@
 
 INFERX is an open-source engineering platform to understand, inspect, measure, compare and optimize LLM inference and model serving. It is not just a chatbot.
 
-> **Status: v3.2.1, the closing release of this stage (tagged only after the owner approves; there are no v2.3.2 or v3.0.x tags).** A learning and measurement platform for local or trusted use: **no user accounts, no tenant isolation, not production-ready** (that is v4.0.0); [API keys](#api-keys) exist on the unreleased v3.3.0 line and are off by default. Do not expose it on a public network. Only the items marked IMPLEMENTED below exist; development stops here for now, and the rest of the roadmap is deferred (see [What is deferred](#what-is-deferred)).
+> **Status: v3.3.0, optional API keys (tagged only after the owner approves; there are no v2.3.2 or v3.0.x tags).** A learning and measurement platform for local or trusted use: **no user accounts, no tenant isolation, not production-ready** (that is v4.0.0); [API keys](#api-keys) are optional and off by default. Do not expose it on a public network. Only the items marked IMPLEMENTED below exist; development stops here for now, and the rest of the roadmap is deferred (see [What is deferred](#what-is-deferred)).
 
 ## Roadmap status
 
@@ -33,6 +33,7 @@ INFERX is an open-source engineering platform to understand, inspect, measure, c
 | Experiments page, demo experiments and the v2.0.0 release gate (v2.0.0 line, plan D) | v2.0 (plan D) | IMPLEMENTED (see [evidence](docs/v2.0.0-d-verification.md), [release gate](docs/v2.0.0-verification.md) and [architecture](docs/architecture/v2.0.0-experiments-ui.md)) |
 | Performance Lab: statistics, resources, experiments and their UI | v2.0 | RELEASED (v2.0.0) |
 | Multi-engine adapters | v3.0 | PLANNED |
+| API keys: optional, stored hashed, with expiry, revocation and a per-key rate limit; off by default; every key can do everything (v3.3.0 line) | v3.3 | IMPLEMENTED (see [evidence](docs/v3.3.0-verification.md)) |
 | RBAC and tenant isolation | v3.3 / v4.0 | PLANNED |
 | Production operations | v4.0 | PLANNED |
 
@@ -86,7 +87,7 @@ Routes: `GET /health`, `GET /v1/model`, `POST /v1/model/load|unload` (off by def
 
 ## API keys
 
-Off by default. Unreleased (v3.3.0 line). To require a key on every route except `/health`:
+Off by default. Added in v3.3.0. To require a key on every route except `/health`:
 
 ```bash
 cd backend
