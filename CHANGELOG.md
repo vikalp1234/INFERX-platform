@@ -4,6 +4,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+- End-to-end tests with API keys required (tests only; no behaviour change).
+
 ## [3.3.0] - 2026-12-31
 
 Optional API keys with a per-key rate limit. Off by default; no users, roles or tenant isolation, **not production-ready** (v4.0.0). Evidence: [docs/v3.3.0-verification.md](docs/v3.3.0-verification.md).
