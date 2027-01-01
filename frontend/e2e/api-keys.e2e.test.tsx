@@ -99,10 +99,7 @@ describe("with API keys required", () => {
     await user.type(await screen.findByLabelText("Access key", {}, { timeout: 10_000 }), key);
     await user.click(screen.getByRole("button", { name: "Use key" }));
 
-    // Wait for the job's progress, not just the button: a click before the job's status has loaded
-    // does nothing.
-    await screen.findByText(/\/100 measured runs/, {}, { timeout: 10_000 });
-    await user.click(screen.getByRole("button", { name: "Cancel benchmark" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel benchmark" }, { timeout: 10_000 }));
     await waitFor(async () => expect((await before.api.getBenchmarkJob(job.jobId)).status).toBe("cancelled"), { timeout: 15_000 });
     expect(localStorage.length + sessionStorage.length).toBe(0);
   });

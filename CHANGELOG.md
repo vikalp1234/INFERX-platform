@@ -5,7 +5,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
-- End-to-end tests with API keys required (tests only; no behaviour change).
+- End-to-end tests with API keys required.
+
+### Fixed
+- A Cancel click made before a running job's status had loaded was ignored (benchmarks, evaluations, experiments).
 
 ## [3.3.0] - 2026-12-31
 
