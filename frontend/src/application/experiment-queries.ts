@@ -137,7 +137,8 @@ export function useExperimentRun(onFinished?: (run: ExperimentRun) => void) {
   };
 
   const cancel = () => {
-    if (cancelling.current || runId === null || !active) return;
+    // `pending`: Cancel is already on screen while the status is still loading.
+    if (cancelling.current || runId === null || gone || !(active || pending)) return;
     cancelling.current = true;
     api
       .cancelExperimentRun(runId)
