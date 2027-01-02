@@ -124,7 +124,8 @@ export function useBenchmarkJob(onFinished?: (job: BenchmarkJob) => void) {
   };
 
   const cancel = () => {
-    if (cancelling.current || jobId === null || !active) return;
+    // `pending`: Cancel is already on screen while the status is still loading.
+    if (cancelling.current || jobId === null || gone || !(active || pending)) return;
     cancelling.current = true;
     api
       .cancelBenchmarkJob(jobId)

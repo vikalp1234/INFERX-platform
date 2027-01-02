@@ -4,6 +4,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+- End-to-end tests with API keys required.
+
+### Fixed
+- A Cancel click made before a running job's status had loaded was ignored (benchmarks, evaluations, experiments).
+
 ## [3.3.0] - 2026-12-31
 
 Optional API keys with a per-key rate limit. Off by default; no users, roles or tenant isolation, **not production-ready** (v4.0.0). Evidence: [docs/v3.3.0-verification.md](docs/v3.3.0-verification.md).
